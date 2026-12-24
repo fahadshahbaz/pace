@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Added optional custom color palette overrides via `~/.config/pace/colors.ini` for wallpaper theming tools and personal palettes.
+- Surfaced active `colors.ini` overrides as `Custom` in the footer, Settings theme row/dropdown, and Command Palette while keeping built-in theme switching and automatic fallback intact.
+- Added the Rubber Keys sound pack.
+- Added Difficulty modes (`Normal`, `Expert`, `Master`), minimum speed fail threshold, and active mode notices above the typing arena.
+- Enforced HTTPS-only TLS 1.2+ on updater requests.
+
 ## 0.2.1
 
 - Unified toast notifications (success, info, warning, error) into the bottom-center pill across every page, including the typing screen.
