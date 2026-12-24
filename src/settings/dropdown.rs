@@ -159,29 +159,38 @@ pub(super) fn build_dropdown_menu(
                         .collect(),
                 )
             }
-            "theme" => (
-                "dd-theme",
-                "Themes",
-                244.0,
-                themes()
-                    .iter()
-                    .map(|item| {
-                        let tid = item.id;
-                        let active = s.config.theme_id == tid;
-                        dropdown_option(
-                            format!("dd-opt-theme-{tid}"),
-                            Some(theme_dots(item, 8.0)),
-                            item.name.to_owned(),
-                            active,
-                            sp,
-                            move |s, _tx| {
-                                s.set_theme(tid);
-                                s.close_settings_dropdown();
-                            },
-                        )
-                    })
-                    .collect(),
-            ),
+            "theme" => {
+                let mut opts = Vec::with_capacity(themes().len() + 1);
+                if let Some(custom) = &s.custom_theme {
+                    opts.push(dropdown_option(
+                        format!("dd-opt-theme-{}", custom.id),
+                        Some(theme_dots(custom, 8.0)),
+                        custom.name.to_owned(),
+                        s.active_theme.id == custom.id,
+                        sp,
+                        move |s, _tx| {
+                            s.set_theme(crate::theme::CUSTOM_THEME_ID);
+                            s.close_settings_dropdown();
+                        },
+                    ));
+                }
+                for item in themes() {
+                    let tid = item.id;
+                    let active = s.active_theme.id == tid;
+                    opts.push(dropdown_option(
+                        format!("dd-opt-theme-{tid}"),
+                        Some(theme_dots(item, 8.0)),
+                        item.name.to_owned(),
+                        active,
+                        sp,
+                        move |s, _tx| {
+                            s.set_theme(tid);
+                            s.close_settings_dropdown();
+                        },
+                    ));
+                }
+                ("dd-theme", "Themes", 244.0, opts)
+            }
             "ui_scale" => (
                 "dd-ui-scale",
                 "UI scale",

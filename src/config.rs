@@ -162,6 +162,18 @@ impl Config {
         base.join("pace").join("config.ini")
     }
 
+    pub fn colors_path(&self) -> PathBuf {
+        Self::colors_path_for(&self.path)
+    }
+
+    pub fn colors_path_for(config_path: &Path) -> PathBuf {
+        config_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .join("colors.ini")
+    }
+
     pub fn with_defaults(path: PathBuf) -> Self {
         Self {
             path,

@@ -25,7 +25,7 @@ use engine::{Difficulty, Engine, EngineState, TestMode};
 use palette::{CommandItem, build_commands};
 use sound::SoundManager;
 use stats::{StatsSnapshot, StatsStore};
-use theme::{Theme, find_theme, next_theme_id};
+use theme::{CUSTOM_THEME_ID, ColorOverrides, Theme, find_theme, next_theme_id, themes};
 use views::LayoutCache;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +164,10 @@ pub struct TimerDeadlines {
 
 pub struct AppState {
     pub config: Config,
+    pub color_overrides: ColorOverrides,
+    pub custom_theme: Option<Theme>,
+    pub use_custom_theme: bool,
+    pub active_theme: Theme,
     pub engine: Engine,
     pub stats: StatsStore,
     pub sound: SoundManager,
@@ -261,12 +265,22 @@ impl AppState {
         let active_family = fonts::family_for(&config.font_family);
         let char_width_ratio = fonts::measure_char_width_ratio(&config.font_family);
 
+        let color_overrides = ColorOverrides::load(&config.colors_path());
+        let base_theme = find_theme(&config.theme_id);
+        let custom_theme = (!color_overrides.is_empty()).then(|| color_overrides.apply(base_theme));
+        let use_custom_theme = custom_theme.is_some();
+        let active_theme = custom_theme.unwrap_or(*base_theme);
+
         let mut state = Self {
             config,
+            color_overrides,
+            custom_theme,
+            use_custom_theme,
+            active_theme,
             engine,
             stats,
             sound,
-            commands: build_commands(&system_fonts),
+            commands: build_commands(&system_fonts, custom_theme.as_ref()),
             page: Page::Typing,
             stats_origin: Page::Typing,
             settings_ui: SettingsUiState::default(),
@@ -296,8 +310,8 @@ impl AppState {
         state
     }
 
-    pub fn theme(&self) -> &'static Theme {
-        find_theme(&self.config.theme_id)
+    pub fn theme(&self) -> &Theme {
+        &self.active_theme
     }
 
     pub fn arena_width(&self) -> f32 {
@@ -976,15 +990,43 @@ impl AppState {
     }
 
     pub fn set_theme(&mut self, id: &str) {
-        let theme = find_theme(id);
-        if self.config.theme_id == theme.id {
+        if id == CUSTOM_THEME_ID {
+            if self.color_overrides.is_empty() || self.use_custom_theme {
+                return;
+            }
+            let base = find_theme(&self.config.theme_id);
+            let custom = self.color_overrides.apply(base);
+            self.custom_theme = Some(custom);
+            self.use_custom_theme = true;
+            self.active_theme = custom;
             return;
         }
+        let theme = find_theme(id);
+        if !self.use_custom_theme && self.config.theme_id == theme.id {
+            return;
+        }
+        self.use_custom_theme = false;
         self.config.theme_id = theme.id.to_owned();
+        self.active_theme = *theme;
+        if !self.color_overrides.is_empty() {
+            self.custom_theme = Some(self.color_overrides.apply(theme));
+        }
         self.save_config();
     }
 
     pub fn next_theme(&mut self) {
+        if self.custom_theme.is_some() {
+            let list = themes();
+            if self.use_custom_theme {
+                self.set_theme(list[0].id);
+            } else if self.config.theme_id == list[list.len() - 1].id {
+                self.set_theme(CUSTOM_THEME_ID);
+            } else {
+                let next = next_theme_id(&self.config.theme_id);
+                self.set_theme(next);
+            }
+            return;
+        }
         let next = next_theme_id(&self.config.theme_id);
         self.set_theme(next);
     }
@@ -1183,7 +1225,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         .and_then(|mut slot| slot.take())
     {
         s.system_fonts = loaded_fonts;
-        s.commands = build_commands(&s.system_fonts);
+        s.commands = build_commands(&s.system_fonts, s.custom_theme.as_ref());
         changed = true;
     }
 

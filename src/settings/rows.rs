@@ -60,10 +60,17 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn theme_row(&self) -> El {
+        let desc = if self.s.use_custom_theme {
+            "Using colors.ini overrides (Shift+Tab to switch)"
+        } else if self.s.custom_theme.is_some() {
+            "Color palette across pace (colors.ini available)"
+        } else {
+            "Color palette across pace (Shift+Tab)"
+        };
         setting_row(
             "row-theme",
             "Theme",
-            "Color palette across pace (Shift+Tab)",
+            desc,
             dropdown_trigger(
                 "dd-theme",
                 "theme",

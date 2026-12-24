@@ -1,3 +1,6 @@
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use rune::Color;
@@ -425,12 +428,296 @@ pub fn next_theme_id(current_id: &str) -> &'static str {
     list[(idx + 1) % list.len()].id
 }
 
+pub const CUSTOM_THEME_ID: &str = "custom";
+pub const CUSTOM_THEME_NAME: &str = "Custom";
+pub const CUSTOM_THEME_DESC: &str = "Color overrides from colors.ini";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ColorOverrides {
+    pub bg: Option<u32>,
+    pub surface: Option<u32>,
+    pub sub_surface: Option<u32>,
+    pub border: Option<(u32, Option<f32>)>,
+    pub border_alpha: Option<f32>,
+    pub text: Option<u32>,
+    pub text_muted: Option<u32>,
+    pub text_subtle: Option<u32>,
+    pub accent: Option<u32>,
+    pub error: Option<u32>,
+    pub overflow: Option<u32>,
+}
+
+fn color_to_rgb_u32(c: Color) -> u32 {
+    let r = (lin_to_srgb(c.r).clamp(0.0, 1.0) * 255.0).round() as u32;
+    let g = (lin_to_srgb(c.g).clamp(0.0, 1.0) * 255.0).round() as u32;
+    let b = (lin_to_srgb(c.b).clamp(0.0, 1.0) * 255.0).round() as u32;
+    (r << 16) | (g << 8) | b
+}
+
+/// Parses `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (with or without leading `#`).
+pub fn parse_hex_color(raw: &str) -> Option<(u32, Option<f32>)> {
+    let s = raw
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .strip_prefix('#')
+        .unwrap_or_else(|| raw.trim().trim_matches(|c| c == '"' || c == '\''));
+    if !s.is_ascii() || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match s.len() {
+        3 => {
+            let mut it = s.chars();
+            let r = it.next()?.to_digit(16)? * 17;
+            let g = it.next()?.to_digit(16)? * 17;
+            let b = it.next()?.to_digit(16)? * 17;
+            Some(((r << 16) | (g << 8) | b, None))
+        }
+        6 => {
+            let val = u32::from_str_radix(s, 16).ok()?;
+            Some((val, None))
+        }
+        8 => {
+            let val = u32::from_str_radix(&s[..6], 16).ok()?;
+            let alpha = u8::from_str_radix(&s[6..8], 16).ok()? as f32 / 255.0;
+            Some((val, Some(alpha)))
+        }
+        _ => None,
+    }
+}
+
+impl ColorOverrides {
+    pub fn load(path: &Path) -> Self {
+        match fs::read_to_string(path) {
+            Ok(content) => Self::parse(&content),
+            Err(err) if err.kind() == ErrorKind::NotFound => Self::default(),
+            Err(err) => {
+                eprintln!("pace: failed to read {}: {err}", path.display());
+                Self::default()
+            }
+        }
+    }
+
+    pub fn parse(content: &str) -> Self {
+        let mut out = Self::default();
+        for raw_line in content.lines() {
+            let line = raw_line.trim();
+            if line.is_empty()
+                || line.starts_with('#')
+                || line.starts_with(';')
+                || line.starts_with('[')
+            {
+                continue;
+            }
+            let Some((key, val)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim().to_ascii_lowercase();
+            let val = val.trim();
+            match key.as_str() {
+                "bg" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.bg = Some(hex);
+                    }
+                }
+                "surface" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.surface = Some(hex);
+                    }
+                }
+                "sub_surface" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.sub_surface = Some(hex);
+                    }
+                }
+                "border" => {
+                    if let Some(parsed) = parse_hex_color(val) {
+                        out.border = Some(parsed);
+                    }
+                }
+                "border_alpha" => {
+                    let clean = val.trim_matches(|c| c == '"' || c == '\'');
+                    if let Ok(a) = clean.parse::<f32>()
+                        && a.is_finite()
+                    {
+                        out.border_alpha = Some(a.clamp(0.0, 1.0));
+                    }
+                }
+                "text" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.text = Some(hex);
+                    }
+                }
+                "text_muted" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.text_muted = Some(hex);
+                    }
+                }
+                "text_subtle" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.text_subtle = Some(hex);
+                    }
+                }
+                "accent" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.accent = Some(hex);
+                    }
+                }
+                "error" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.error = Some(hex);
+                    }
+                }
+                "overflow" => {
+                    if let Some((hex, _)) = parse_hex_color(val) {
+                        out.overflow = Some(hex);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn apply(&self, base: &Theme) -> Theme {
+        if self.is_empty() {
+            return *base;
+        }
+        let mut theme = *base;
+        theme.id = CUSTOM_THEME_ID;
+        theme.name = CUSTOM_THEME_NAME;
+        theme.description = CUSTOM_THEME_DESC;
+        let bg_hex = self.bg.unwrap_or_else(|| color_to_rgb_u32(base.bg));
+        let surface_hex = self
+            .surface
+            .unwrap_or_else(|| color_to_rgb_u32(base.surface));
+        let text_hex = self.text.unwrap_or_else(|| color_to_rgb_u32(base.text));
+        let subtle_hex = self
+            .text_subtle
+            .unwrap_or_else(|| color_to_rgb_u32(base.text_subtle));
+        let accent_hex = self.accent.unwrap_or_else(|| color_to_rgb_u32(base.accent));
+
+        if let Some(hex) = self.bg {
+            theme.bg = rgb(hex);
+        }
+        if let Some(hex) = self.surface {
+            theme.surface = rgb(hex);
+        }
+        if let Some(hex) = self.sub_surface {
+            theme.sub_surface = rgb(hex);
+        }
+        if let Some((hex, maybe_alpha)) = self.border {
+            let alpha = self.border_alpha.or(maybe_alpha).unwrap_or(base.border.a);
+            theme.border = rgba(hex, alpha);
+        } else if let Some(alpha) = self.border_alpha {
+            theme.border.a = alpha.clamp(0.0, 1.0);
+        }
+        if self.bg.is_some() || self.surface.is_some() {
+            theme.card_bg = mix_srgb(bg_hex, surface_hex, 0.28);
+            theme.card_hover_bg = mix_srgb(bg_hex, surface_hex, 0.55);
+        }
+        if let Some(hex) = self.text {
+            theme.text = rgb(hex);
+        }
+        if let Some(hex) = self.text_muted {
+            theme.text_muted = rgb(hex);
+        }
+        if let Some(hex) = self.text_subtle {
+            theme.text_subtle = rgb(hex);
+        }
+        if let Some(hex) = self.accent {
+            theme.accent = rgb(hex);
+        }
+        if self.accent.is_some() || self.bg.is_some() {
+            theme.accent_fg = accent_ink(accent_hex, bg_hex);
+        }
+        if self.text_subtle.is_some() || self.bg.is_some() {
+            theme.subtle_fg = accent_ink(subtle_hex, bg_hex);
+        }
+        if self.text.is_some() || self.bg.is_some() {
+            theme.swatch_fg = swatch_ink(text_hex, bg_hex);
+        }
+        if let Some(hex) = self.error {
+            theme.error = rgb(hex);
+        }
+        if let Some(hex) = self.overflow {
+            theme.overflow = rgb(hex);
+        }
+        theme
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn color_contrast(a: Color, b: Color) -> f32 {
         contrast_ratio(color_luminance(a), color_luminance(b))
+    }
+
+    #[test]
+    fn parse_hex_color_supports_rgb_rrggbb_rrggbbaa_and_rejects_bad_input() {
+        assert_eq!(parse_hex_color("#fff"), Some((0xffffff, None)));
+        assert_eq!(parse_hex_color("f0a"), Some((0xff00aa, None)));
+        assert_eq!(parse_hex_color("\"#1a1b26\""), Some((0x1a1b26, None)));
+        assert_eq!(parse_hex_color("7aa2f7"), Some((0x7aa2f7, None)));
+        let (hex, alpha) = parse_hex_color("#7aa2f780").unwrap();
+        assert_eq!(hex, 0x7aa2f7);
+        assert!((alpha.unwrap() - (128.0 / 255.0)).abs() < 1e-4);
+
+        assert_eq!(parse_hex_color(""), None);
+        assert_eq!(parse_hex_color("#12345"), None);
+        assert_eq!(parse_hex_color("#zzzzzz"), None);
+    }
+
+    #[test]
+    fn color_overrides_apply_partial_and_fallback_cleanly() {
+        let base = find_theme("monochrome");
+        let parsed = ColorOverrides::parse(
+            "
+            # comment line
+            ; another comment
+            [colors]
+            bg = \"#101218\"
+            accent = #ffcc00
+            border = #7aa2f7
+            invalid_key = #000000
+            text = not-a-color
+            ",
+        );
+        let applied = parsed.apply(base);
+
+        assert_eq!(applied.id, CUSTOM_THEME_ID);
+        assert_eq!(applied.name, CUSTOM_THEME_NAME);
+        assert_eq!(applied.description, CUSTOM_THEME_DESC);
+        assert_eq!(color_to_rgb_u32(applied.bg), 0x101218);
+        assert_eq!(color_to_rgb_u32(applied.accent), 0xffcc00);
+        // Unspecified or invalid keys keep the base theme colors.
+        assert_eq!(color_to_rgb_u32(applied.text), color_to_rgb_u32(base.text));
+        assert_eq!(
+            color_to_rgb_u32(applied.surface),
+            color_to_rgb_u32(base.surface)
+        );
+        // Border keeps base alpha when given a 6-digit hex.
+        assert_eq!(color_to_rgb_u32(applied.border), 0x7aa2f7);
+        assert!((applied.border.a - base.border.a).abs() < 1e-5);
+        // Derived ink stays readable against the overridden accent.
+        assert!(color_contrast(applied.accent_fg, applied.accent) >= 4.5);
+    }
+
+    #[test]
+    fn color_overrides_load_returns_default_when_missing() {
+        let missing = Path::new("/nonexistent/pace/test-colors.ini");
+        let loaded = ColorOverrides::load(missing);
+        assert!(loaded.is_empty());
+        let base = find_theme("monochrome");
+        let applied = loaded.apply(base);
+        assert_eq!(applied.id, base.id);
+        assert_eq!(applied.name, base.name);
+        assert_eq!(color_to_rgb_u32(applied.bg), color_to_rgb_u32(base.bg));
     }
 
     #[test]

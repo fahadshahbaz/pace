@@ -129,7 +129,30 @@ cargo clippy --all-targets -- -D warnings
 Pace uses the same paths as `pace-vala`, so existing configs and test history carry over automatically:
 
 - Config file: `~/.config/pace/config.ini`
+- Custom color overrides (optional): `~/.config/pace/colors.ini`
 - Stats database: `~/.local/share/pace/pace.db`
+
+### Custom Colors (`colors.ini`)
+
+Create `~/.config/pace/colors.ini` (or `$XDG_CONFIG_HOME/pace/colors.ini`) to override the built-in theme without modifying `config.ini` (useful for wallpaper theming tools like `matugen`, `wallust`, `pywal`, or Noctalia). If the file exists, Pace loads it on startup as the `Custom` theme; missing files, omitted keys, or invalid values fall back to your selected built-in theme.
+
+Supported formats: `#RGB`, `#RRGGBB`, and `#RRGGBBAA` (leading `#` and quotes are optional). Comment lines starting with `#` or `;` and `[section]` headers are ignored.
+
+```ini
+bg = #121622
+surface = #1b2233
+sub_surface = #242e44
+border = #7aa2f7
+# border_alpha = 0.18
+text = #e6edf3
+text_muted = #6b768c
+text_subtle = #8fa3c7
+accent = #ff7a93
+error = #f7768e
+overflow = #db4b4b
+```
+
+Derived shades (cards, hover fills, and contrast ink) are recomputed automatically. You can still switch back to built-in themes from Settings, the Command Palette, or `Shift+Tab`.
 
 ## Acknowledgements & Credits
 

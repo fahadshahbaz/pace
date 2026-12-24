@@ -63,6 +63,7 @@ pub struct CommandItem {
 
 #[derive(Clone, Copy)]
 pub struct ActiveContext<'a> {
+    pub active_theme_id: &'a str,
     pub config: &'a crate::config::Config,
     pub engine: &'a crate::engine::Engine,
     pub sound_pack: &'a str,
@@ -152,7 +153,7 @@ impl CommandItem {
 
     pub fn is_active_in(&self, ctx: ActiveContext<'_>) -> bool {
         match &self.action {
-            CommandAction::SetTheme(id) => ctx.config.theme_id == *id,
+            CommandAction::SetTheme(id) => ctx.active_theme_id == *id,
             CommandAction::SetWordLimit(l) => {
                 ctx.engine.mode == TestMode::Words && ctx.engine.mode_limit == *l
             }
@@ -249,8 +250,22 @@ fn font_slug(name: &str) -> String {
     out
 }
 
-pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
-    let mut items = Vec::with_capacity(80 + system_fonts.len());
+pub fn build_commands(
+    system_fonts: &[String],
+    custom_theme: Option<&crate::theme::Theme>,
+) -> Vec<CommandItem> {
+    let mut items = Vec::with_capacity(81 + system_fonts.len());
+
+    if let Some(t) = custom_theme {
+        items.push(CommandItem::new(
+            Cow::Borrowed(t.id),
+            format!("Theme > {}", t.name),
+            t.description.to_owned(),
+            "Theme",
+            Some(t.accent),
+            CommandAction::SetTheme(t.id),
+        ));
+    }
 
     for t in themes() {
         items.push(CommandItem::new(
@@ -945,6 +960,7 @@ pub fn palette_view(s: &AppState) -> El {
             );
         } else {
             let active_ctx = ActiveContext {
+                active_theme_id: s.active_theme.id,
                 config: &s.config,
                 engine: &s.engine,
                 sound_pack: &s.sound.pack,
@@ -1030,7 +1046,7 @@ mod tests {
     #[test]
     fn build_commands_should_include_all_non_slider_settings_and_fonts() {
         let fonts = vec!["Maple Mono".to_owned(), "Iosevka Term".to_owned()];
-        let cmds = build_commands(&fonts);
+        let cmds = build_commands(&fonts, None);
         let ids: Vec<&str> = cmds.iter().map(|c| c.id.as_ref()).collect();
 
         for expected in [
@@ -1068,7 +1084,7 @@ mod tests {
 
     #[test]
     fn command_keys_should_be_precomputed_lowercase_and_rank_title_matches_first() {
-        let cmds = build_commands(&["Maple Mono".to_owned()]);
+        let cmds = build_commands(&["Maple Mono".to_owned()], None);
         let maple = cmds
             .iter()
             .find(|c| c.id == "font-family-0-maple-mono")
@@ -1099,12 +1115,13 @@ mod tests {
         engine.reset(TestMode::Words, 50);
 
         let ctx = ActiveContext {
+            active_theme_id: "nord",
             config: &cfg,
             engine: &engine,
             sound_pack: "akko_lavenders",
             sound_volume: 0.75,
         };
-        let cmds = build_commands(&["Maple Mono".to_owned()]);
+        let cmds = build_commands(&["Maple Mono".to_owned()], None);
         let is_active_id = |id: &str| cmds.iter().find(|c| c.id == id).unwrap().is_active_in(ctx);
 
         assert!(is_active_id("nord"));
@@ -1117,6 +1134,29 @@ mod tests {
         assert!(is_active_id("transparent-bg-on"));
         assert!(is_active_id("sound-akko-lavenders"));
         assert!(is_active_id("sound-volume-75"));
+    }
+
+    #[test]
+    fn custom_theme_command_shows_when_present_and_tracks_active_id() {
+        let base = crate::theme::find_theme("monochrome");
+        let custom = crate::theme::ColorOverrides::parse("accent = #ff6600").apply(base);
+        let cmds = build_commands(&[], Some(&custom));
+        let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from(
+            "/tmp/unused-palette-custom-test.ini",
+        ));
+        let engine = crate::engine::Engine::with_seed("english_200", 7);
+        let ctx = ActiveContext {
+            active_theme_id: crate::theme::CUSTOM_THEME_ID,
+            config: &cfg,
+            engine: &engine,
+            sound_pack: "off",
+            sound_volume: 0.5,
+        };
+        let custom_cmd = cmds.iter().find(|c| c.id == "custom").unwrap();
+        let mono_cmd = cmds.iter().find(|c| c.id == "monochrome").unwrap();
+        assert_eq!(custom_cmd.title, "Theme > Custom");
+        assert!(custom_cmd.is_active_in(ctx));
+        assert!(!mono_cmd.is_active_in(ctx));
     }
 
     #[test]
