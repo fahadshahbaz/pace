@@ -135,6 +135,10 @@ Pace uses the same paths as `pace-vala`, so existing configs and test history ca
 
 Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, and libraries is in [CREDITS.md](CREDITS.md).
 
+## Contributing
+
+Contributions, bug reports, and feature ideas are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, checks, and pull request guidelines.
+
 ## License
 
 Pace is free software licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).
