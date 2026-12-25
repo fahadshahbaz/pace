@@ -15,55 +15,21 @@
 
 ## Features
 
-- **Keyboard-Centric Workflow**: Control modes, themes, languages, and actions from the floating Command Palette (`Tab` or `Ctrl+K`) without leaving the home row.
-- **GPU-Accelerated Typing Canvas**: 3-line rolling paragraph layout with crisp subpixel typography, fluid smooth caret glide with subtle motion blur, soft line scroll transitions with edge fades, and Line, Block, or Underline cursor styles.
-- **Minimal Interface & Native Window Chrome**: Split borderless mode bar, optional stacked shortcut hints (`esc` / `tab`, toggleable in Settings), focus-mode fade while typing, floating circular GTK/Qt-style window controls on Linux, and native caption controls on macOS and Windows.
-- **Modes & Modifiers**:
-  - Word limits: `10`, `25`, `50`, `100` words.
-  - Timed limits: `15`, `30`, `60`, `120` seconds.
-  - Punctuation modifier: capitalization, periods, commas, quotes, and semicolons.
-  - Numbers modifier: real-world numeric tokens interspersed naturally.
-  - Minimum accuracy fail threshold: `Off`, `90%`, `95%`, `98%`, `100%`.
-  - Embedded dictionaries: `English 200`, `English 1k`, `English 5k`, and `English 10k`.
-- **Minimal Results & Stats Dashboard**:
-  - Clean Results view showing Net WPM, inline PB badge, Accuracy, interactive WPM/Raw/error chart, character breakdown (`ok / err / ext / miss`), Consistency, Time, icon actions, and themed footer.
-  - Full Stats dashboard with overview strip, split `words` / `time` personal bests, 52-week activity heatmap, Momentum & History tables, filter pills, and CSV export stored locally in SQLite.
-  - Targeted practice: press `p` on the Results screen to immediately drill missed words.
-- **Searchable Settings**:
-  - Centered two-column layout with instant cross-category search, `Preferences`, `Appearance`, `Typing`, `Sound`, `Shortcuts`, and `About`.
-  - Live Caret Style preview cards, anchored theme/font/option dropdowns, round pill toggles (including `Shortcut hints`), and 5-stop stepped sliders for **Font size** and **Volume**.
-- **Themes, Fonts & Display Scaling**:
-  - 15 built-in themes with contrast-safe ink tokens: Monochrome (default), Serika Dark, Tokyo Night, Catppuccin Mocha, One Dark Pro, Dracula, Nord, Gruvbox Dark, Everforest, Rosé Pine, GitHub Dark, Iceberg Dark, Lime, Superuser, and Terminal.
-  - Live system monospace **Font family** picker (defaulting to `JetBrainsMono Nerd Font`) with TTF/OTF/TTC advance-width measurement so the caret and line layout stay pixel-locked for any chosen font.
-  - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
-  - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, and Knuth-Plass balanced `Justify`), and width presets (`Normal`, `Wide`, `Max`).
-- **Keypress Audio Feedback**: NovelKeys Cream, Akko Lavender, and Rubber Keys sound packs with embedded WAV assets and a pure-Rust cross-platform audio backend (`cpal`: PipeWire/ALSA on Linux, CoreAudio on macOS, WASAPI on Windows).
+- **Keyboard-first workflow**: Switch modes, themes, dictionaries, and settings from the Command Palette without leaving the home row.
+- **Smooth typing canvas**: GPU-rendered 3-line view with smooth caret glide, line transitions, focus mode, and Line, Block, or Underline styles.
+- **Ghost cursor**: Race your PB, recent average, daily best, last test, or a custom WPM target (committed mistakes push it ahead, matching Monkeytype).
+- **Modes & modifiers**: Word (`10` to `100`) and timed (`15` to `120`s) tests, punctuation, numbers, difficulty (`expert`, `master`), min speed/accuracy limits, and 4 English lists (`200` to `10k`).
+- **Results & local stats**: Net/raw WPM, accuracy, consistency, interactive chart, 52-week heatmap, personal bests, CSV export, and missed-word drills, stored locally in SQLite.
+- **Themes, fonts & scaling**: 16 built-in themes plus optional `colors.ini` overrides, system monospace font picker, auto/manual UI scaling, alignment presets, and searchable settings.
+- **Keypress audio**: NovelKeys Cream, Akko Lavender, and Rubber Keys sound packs with pure-Rust native playback.
 
-## Keybindings
+## Keyboard-First Workflow
 
-### Global
+Pace is built to keep your hands on the keyboard from start to finish:
 
-- `Ctrl+,`: Open or close Settings
-- `Shift+Tab`: Cycle to next theme
-- `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: Increase, decrease, or reset typing font size
-
-### While Typing
-
-- `Tab` or `Ctrl+K`: Open Command Palette
-- `Escape`: Restart test with new words
-- `Ctrl+Backspace`: Delete entire word
-- `Backspace`: Delete character
-
-### On Results Screen
-
-- `Enter`: Repeat same test
-- `Escape`: Start new test
-- `p`: Practice missed words
-- `s`: Open Stats dashboard
-
-### In Settings
-
-- `Escape`: Close open dropdown, clear search query, or return to app
+- **Command Palette** handles modes, dictionaries, themes, and actions without hunting through menus.
+- **Fast test loop** lets you restart, repeat the same run, drill missed words, or open stats right after finishing.
+- **In-app reference** lives under **Settings → Shortcuts** whenever you want to look up or revisit a binding.
 
 ## Install (Linux x86_64)
 
