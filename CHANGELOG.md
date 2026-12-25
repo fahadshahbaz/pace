@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+
+- Replaced 1-second `colors.ini` polling with Linux `inotify` watching to avoid idle wakeups while keeping polling fallback on other platforms.
+- Added `/` shortcut to focus the Settings search bar, reset search focus when leaving Settings, and made `Escape` blur an empty focused search field before closing Settings.
+- Fixed block caret height and horizontal padding so descenders like `g` sit cleanly inside the block.
+- Fixed the About update button overlapping its spinner and label when switching back to `Check again`.
+- Fixed the footer theme label and version jumping when switching themes.
+- Softened drop shadows on dropdowns, modals, and the command palette, and polished What's New modal enter/exit motion and backdrop.
+- Hardened security and I/O: upgraded `rusqlite` to `0.41` (patching SQLite WAL CVE `RUSTSEC-2026-0459`), tightened updater/install validation (strict semver, HTTPS-only `curl`, URL checks, safe `tar` flags), bounded config/theme/cache reads with atomic cache writes, and neutralized spreadsheet formulas in CSV exports.
+- Added weekly `cargo-audit` CI checks and GitHub Artifact Attestations for release builds.
+
 ## 0.5.0
 
 - Added live reload for `~/.config/pace/colors.ini` so palette changes apply automatically while Pace is open without restarting.
