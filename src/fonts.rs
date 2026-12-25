@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
-use std::fs;
+use std::env;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::UNIX_EPOCH;
 
 use rune::Waker;
 use rune::tok::{Family, TextStyle};
@@ -158,10 +162,142 @@ fn match_font_file(query: &str) -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
-/// Measures the `'n'` advance-width-to-em ratio for the selected monospace font so
-/// the typing caret and Justify breaker stay locked to rendered glyph positions.
-pub fn measure_char_width_ratio(configured: &str) -> f32 {
+const MAX_CMAP_BYTES: usize = 2 * 1024 * 1024;
+const MAX_FONT_CACHE_ENTRIES: usize = 16;
+
+#[derive(Clone, Debug, PartialEq)]
+struct FontRatioCacheEntry {
+    key: String,
+    path: String,
+    mtime_secs: u64,
+    mtime_nanos: u32,
+    len: u64,
+    ratio: f32,
+}
+
+fn default_font_ratio_cache_path() -> Option<PathBuf> {
+    let base = env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(base.join("pace").join("font-ratio.cache"))
+}
+
+fn file_meta_stamp(path: &Path) -> Option<(u64, u32, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((dur.as_secs(), dur.subsec_nanos(), meta.len()))
+}
+
+fn valid_ratio(ratio: f32) -> bool {
+    ratio.is_finite() && (0.35..=0.85).contains(&ratio)
+}
+
+fn load_font_ratio_cache(path: &Path) -> Vec<FontRatioCacheEntry> {
+    let Ok(content) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for line in content.lines() {
+        let mut parts = line.split('\t');
+        let (Some(key), Some(font_path), Some(secs), Some(nanos), Some(len), Some(ratio)) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            continue;
+        };
+        if parts.next().is_some() {
+            continue;
+        }
+        let (Ok(mtime_secs), Ok(mtime_nanos), Ok(len), Ok(ratio)) = (
+            secs.parse::<u64>(),
+            nanos.parse::<u32>(),
+            len.parse::<u64>(),
+            ratio.parse::<f32>(),
+        ) else {
+            continue;
+        };
+        if valid_ratio(ratio) {
+            entries.push(FontRatioCacheEntry {
+                key: key.to_owned(),
+                path: font_path.to_owned(),
+                mtime_secs,
+                mtime_nanos,
+                len,
+                ratio,
+            });
+        }
+    }
+    entries
+}
+
+fn save_font_ratio_cache(path: &Path, entries: &[FontRatioCacheEntry]) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let mut body = String::new();
+    for e in entries.iter().take(MAX_FONT_CACHE_ENTRIES) {
+        body.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{:.6}\n",
+            e.key, e.path, e.mtime_secs, e.mtime_nanos, e.len, e.ratio
+        ));
+    }
+    let tmp = path.with_extension(format!("cache.{}.tmp", std::process::id()));
+    if fs::write(&tmp, body).is_ok() && fs::rename(&tmp, path).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+fn cache_key_for(clean: &str) -> &str {
+    if clean.is_empty() { "<default>" } else { clean }
+}
+
+fn lookup_cached_ratio(cache_path: &Path, key: &str) -> Option<f32> {
+    let entries = load_font_ratio_cache(cache_path);
+    let entry = entries.into_iter().find(|e| e.key == key)?;
+    let (secs, nanos, len) = file_meta_stamp(Path::new(&entry.path))?;
+    (secs == entry.mtime_secs && nanos == entry.mtime_nanos && len == entry.len)
+        .then_some(entry.ratio)
+}
+
+fn store_cached_ratio(cache_path: &Path, key: &str, font_path: &str, ratio: f32) {
+    if font_path.contains(['\t', '\n', '\r']) || key.contains(['\t', '\n', '\r']) {
+        return;
+    }
+    let Some((mtime_secs, mtime_nanos, len)) = file_meta_stamp(Path::new(font_path)) else {
+        return;
+    };
+    let mut entries = load_font_ratio_cache(cache_path);
+    entries.retain(|e| e.key != key);
+    entries.insert(
+        0,
+        FontRatioCacheEntry {
+            key: key.to_owned(),
+            path: font_path.to_owned(),
+            mtime_secs,
+            mtime_nanos,
+            len,
+            ratio,
+        },
+    );
+    save_font_ratio_cache(cache_path, &entries);
+}
+
+fn measure_char_width_ratio_with_cache(configured: &str, cache_path: Option<&Path>) -> f32 {
     let clean = sanitize_font_name(configured);
+    let key = cache_key_for(&clean);
+    if let Some(cp) = cache_path
+        && let Some(cached) = lookup_cached_ratio(cp, key)
+    {
+        return cached;
+    }
     let path = if clean.is_empty() {
         match_font_file("JetBrainsMono Nerd Font:spacing=100:style=Regular")
             .or_else(|| match_font_file("monospace:style=Regular"))
@@ -171,10 +307,68 @@ pub fn measure_char_width_ratio(configured: &str) -> f32 {
     let Some(path) = path else {
         return DEFAULT_CHAR_WIDTH_RATIO;
     };
-    let Ok(bytes) = fs::read(&path) else {
+    let Ok(mut file) = File::open(&path) else {
         return DEFAULT_CHAR_WIDTH_RATIO;
     };
-    parse_advance_ratio(&bytes, 'n').unwrap_or(DEFAULT_CHAR_WIDTH_RATIO)
+    let ratio = parse_advance_ratio_from_reader(&mut file, 'n').unwrap_or(DEFAULT_CHAR_WIDTH_RATIO);
+    if let Some(cp) = cache_path
+        && valid_ratio(ratio)
+    {
+        store_cached_ratio(cp, key, &path, ratio);
+    }
+    ratio
+}
+
+/// Measures the `'n'` advance-width-to-em ratio for the selected monospace font so
+/// the typing caret and Justify breaker stay locked to rendered glyph positions.
+pub fn measure_char_width_ratio(configured: &str) -> f32 {
+    let cache_path = default_font_ratio_cache_path();
+    measure_char_width_ratio_with_cache(configured, cache_path.as_deref())
+}
+
+fn read_exact_at<R: Read + Seek>(r: &mut R, offset: u64, buf: &mut [u8]) -> Option<()> {
+    r.seek(SeekFrom::Start(offset)).ok()?;
+    r.read_exact(buf).ok()
+}
+
+fn find_font_table_offset<R: Read + Seek>(
+    r: &mut R,
+    file_len: u64,
+    dir_off: u64,
+    target: &[u8; 4],
+) -> Option<(u64, u64)> {
+    let mut header = [0u8; 12];
+    read_exact_at(r, dir_off, &mut header)?;
+    let num_tables = read_u16_be(&header, 4)? as usize;
+    let records_len = num_tables.checked_mul(16)?;
+    let records_off = dir_off.checked_add(12)?;
+    if records_off.checked_add(records_len as u64)? > file_len {
+        return None;
+    }
+    let mut records = vec![0u8; records_len];
+    read_exact_at(r, records_off, &mut records)?;
+    font_table_offset_from_records(&records, num_tables, file_len, target)
+}
+
+fn font_table_offset_from_records(
+    records: &[u8],
+    num_tables: usize,
+    file_len: u64,
+    target: &[u8; 4],
+) -> Option<(u64, u64)> {
+    for i in 0..num_tables {
+        let rec = i.checked_mul(16)?;
+        let tag = records.get(rec..rec.checked_add(4)?)?;
+        if tag == target {
+            let offset = read_u32_be(records, rec.checked_add(8)?)? as u64;
+            let len = read_u32_be(records, rec.checked_add(12)?)? as u64;
+            if offset.checked_add(len)? <= file_len {
+                return Some((offset, len));
+            }
+            return None;
+        }
+    }
+    None
 }
 
 fn read_u16_be(bytes: &[u8], off: usize) -> Option<u16> {
@@ -193,25 +387,6 @@ fn read_i16_be(bytes: &[u8], off: usize) -> Option<i16> {
     let end = off.checked_add(2)?;
     let slice = bytes.get(off..end)?;
     Some(i16::from_be_bytes([slice[0], slice[1]]))
-}
-
-fn font_table_offset(bytes: &[u8], dir_off: usize, target: &[u8; 4]) -> Option<(usize, usize)> {
-    let num_tables = read_u16_be(bytes, dir_off.checked_add(4)?)? as usize;
-    let records_off = dir_off.checked_add(12)?;
-    for i in 0..num_tables {
-        let rec = records_off.checked_add(i.checked_mul(16)?)?;
-        let tag_end = rec.checked_add(4)?;
-        let tag = bytes.get(rec..tag_end)?;
-        if tag == target {
-            let offset = read_u32_be(bytes, rec.checked_add(8)?)? as usize;
-            let len = read_u32_be(bytes, rec.checked_add(12)?)? as usize;
-            if offset.checked_add(len)? <= bytes.len() {
-                return Some((offset, len));
-            }
-            return None;
-        }
-    }
-    None
 }
 
 fn cmap_glyph_id(cmap: &[u8], ch: char) -> Option<u16> {
@@ -298,35 +473,57 @@ fn cmap_glyph_id(cmap: &[u8], ch: char) -> Option<u16> {
     None
 }
 
-fn parse_advance_ratio(bytes: &[u8], ch: char) -> Option<f32> {
-    let tag = bytes.get(0..4)?;
-    let dir_off = if tag == b"ttcf" {
-        read_u32_be(bytes, 12)? as usize
-    } else if tag == b"\x00\x01\x00\x00" || tag == b"OTTO" || tag == b"true" {
+fn parse_advance_ratio_from_reader<R: Read + Seek>(r: &mut R, ch: char) -> Option<f32> {
+    let file_len = r.seek(SeekFrom::End(0)).ok()?;
+    let mut tag = [0u8; 4];
+    read_exact_at(r, 0, &mut tag)?;
+    let dir_off = if &tag == b"ttcf" {
+        let mut off_bytes = [0u8; 4];
+        read_exact_at(r, 12, &mut off_bytes)?;
+        u32::from_be_bytes(off_bytes) as u64
+    } else if &tag == b"\x00\x01\x00\x00" || &tag == b"OTTO" || &tag == b"true" {
         0
     } else {
         return None;
     };
 
-    let (head_off, _) = font_table_offset(bytes, dir_off, b"head")?;
-    let (hhea_off, _) = font_table_offset(bytes, dir_off, b"hhea")?;
-    let (cmap_off, cmap_len) = font_table_offset(bytes, dir_off, b"cmap")?;
-    let (hmtx_off, _) = font_table_offset(bytes, dir_off, b"hmtx")?;
+    let (head_off, head_len) = find_font_table_offset(r, file_len, dir_off, b"head")?;
+    let (hhea_off, hhea_len) = find_font_table_offset(r, file_len, dir_off, b"hhea")?;
+    let (cmap_off, cmap_len) = find_font_table_offset(r, file_len, dir_off, b"cmap")?;
+    let (hmtx_off, hmtx_len) = find_font_table_offset(r, file_len, dir_off, b"hmtx")?;
+    if head_len < 20 || hhea_len < 36 || cmap_len == 0 || cmap_len > MAX_CMAP_BYTES as u64 {
+        return None;
+    }
 
-    let units_per_em = read_u16_be(bytes, head_off.checked_add(18)?)? as f32;
-    let num_hmetrics = read_u16_be(bytes, hhea_off.checked_add(34)?)? as usize;
+    let mut units_buf = [0u8; 2];
+    read_exact_at(r, head_off.checked_add(18)?, &mut units_buf)?;
+    let units_per_em = u16::from_be_bytes(units_buf) as f32;
+
+    let mut hmetrics_buf = [0u8; 2];
+    read_exact_at(r, hhea_off.checked_add(34)?, &mut hmetrics_buf)?;
+    let num_hmetrics = u16::from_be_bytes(hmetrics_buf) as usize;
     if units_per_em <= 0.0 || num_hmetrics == 0 {
         return None;
     }
 
-    let cmap_end = cmap_off.checked_add(cmap_len)?;
-    let cmap = bytes.get(cmap_off..cmap_end)?;
-    let gid = cmap_glyph_id(cmap, ch)? as usize;
+    let mut cmap = vec![0u8; cmap_len as usize];
+    read_exact_at(r, cmap_off, &mut cmap)?;
+    let gid = cmap_glyph_id(&cmap, ch)? as usize;
     let metric_idx = gid.min(num_hmetrics - 1);
-    let advance_off = hmtx_off.checked_add(metric_idx.checked_mul(4)?)?;
-    let advance = read_u16_be(bytes, advance_off)? as f32;
+    let advance_rel = metric_idx.checked_mul(4)? as u64;
+    if advance_rel.checked_add(2)? > hmtx_len {
+        return None;
+    }
+    let mut advance_buf = [0u8; 2];
+    read_exact_at(r, hmtx_off.checked_add(advance_rel)?, &mut advance_buf)?;
+    let advance = u16::from_be_bytes(advance_buf) as f32;
     let ratio = advance / units_per_em;
-    (ratio.is_finite() && (0.35..=0.85).contains(&ratio)).then_some(ratio)
+    valid_ratio(ratio).then_some(ratio)
+}
+
+#[cfg(test)]
+fn parse_advance_ratio(bytes: &[u8], ch: char) -> Option<f32> {
+    parse_advance_ratio_from_reader(&mut std::io::Cursor::new(bytes), ch)
 }
 
 #[cfg(test)]
@@ -402,5 +599,35 @@ Maple Mono,Maple Mono Light
             Some(r"JetBrains\-Mono:spacing=100:style=Regular".to_owned())
         );
         assert_eq!(build_fc_match_query(":=-"), None);
+    }
+
+    #[test]
+    fn font_ratio_cache_should_round_trip_and_invalidate_on_change() {
+        let dir = env::temp_dir().join(format!("pace-font-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let font_file = dir.join("fake.ttf");
+        let cache_file = dir.join("font-ratio.cache");
+
+        fs::write(&font_file, b"initial-font-bytes").unwrap();
+        let font_path_str = font_file.to_string_lossy();
+        store_cached_ratio(&cache_file, "Test Mono", &font_path_str, 0.58);
+        assert_eq!(lookup_cached_ratio(&cache_file, "Test Mono"), Some(0.58));
+        assert_eq!(lookup_cached_ratio(&cache_file, "Other Mono"), None);
+
+        // Changing file length invalidates the cached entry immediately.
+        fs::write(&font_file, b"updated-longer-font-bytes").unwrap();
+        assert_eq!(lookup_cached_ratio(&cache_file, "Test Mono"), None);
+
+        // Out-of-range ratios are never trusted from disk.
+        let (secs, nanos, len) = file_meta_stamp(&font_file).unwrap();
+        fs::write(
+            &cache_file,
+            format!("Bad Mono\t{font_path_str}\t{secs}\t{nanos}\t{len}\t9.99\n"),
+        )
+        .unwrap();
+        assert_eq!(lookup_cached_ratio(&cache_file, "Bad Mono"), None);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
