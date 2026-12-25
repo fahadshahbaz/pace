@@ -274,7 +274,10 @@ pub(super) fn app_footer(
             s.show_settings(tx);
             s.set_settings_category("shortcuts", tx);
         });
-        theme_btn = theme_btn.on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme());
+        theme_btn = theme_btn.on_press(|s: &mut AppState, tx: &mut Tx| {
+            s.next_theme();
+            tx.instant();
+        });
         version_btn = version_btn.on_press(|s: &mut AppState, tx: &mut Tx| {
             s.show_settings(tx);
             s.set_settings_category("about", tx);
@@ -324,11 +327,14 @@ fn footer_link(
     font: Family,
     theme: &Theme,
 ) -> El {
-    let mut ic_el = icon(ic, 13.0).color(theme.text_subtle);
+    let mut ic_el = icon(ic, 13.0)
+        .color(theme.text_subtle)
+        .frame_motion(Anim::INSTANT);
     let mut lbl = text(label.to_owned())
         .font(fonts::style(font, 12.0, 500.0))
         .color(theme.text_subtle)
-        .nowrap();
+        .nowrap()
+        .frame_motion(Anim::INSTANT);
     let mut r = row()
         .key(key)
         .px(6.0)
@@ -336,6 +342,7 @@ fn footer_link(
         .gap(6.0)
         .radius(4.0)
         .items_center()
+        .frame_motion(Anim::INSTANT)
         .cursor(if interactive {
             Cursor::Pointer
         } else {

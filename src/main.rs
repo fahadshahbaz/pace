@@ -1842,6 +1842,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if ev.key == Key::Tab && ev.mods.shift && !s.palette.open {
         s.next_theme();
+        tx.instant();
         return true;
     }
 
