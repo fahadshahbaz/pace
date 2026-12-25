@@ -736,10 +736,10 @@ fn typing_canvas(
         && track.line_idx >= first_visible
         && track.line_idx <= last_visible
     {
-        let (py, pw, ph, pr) = match s.config.ghost_cursor_style {
-            CaretStyle::Line => (2.0, 2.5, line_h - 4.0, 1.25),
-            CaretStyle::Block => (2.0, char_w, line_h - 4.0, 3.0),
-            CaretStyle::Underline => (line_h - 5.0, char_w, 3.0, 1.5),
+        let (px, py, pw, ph, pr) = match s.config.ghost_cursor_style {
+            CaretStyle::Line => (0.0, 2.0, 2.5, line_h - 4.0, 1.25),
+            CaretStyle::Block => (-1.0, 0.0, char_w + 2.0, line_h, 3.0),
+            CaretStyle::Underline => (0.0, line_h - 5.0, char_w, 3.0, 1.5),
         };
         let ghost = el()
             .key(format!(
@@ -750,7 +750,7 @@ fn typing_canvas(
             .size(pw, ph)
             .radius(pr)
             .fill(theme.text_subtle.alpha(0.50))
-            .absolute(0.0, py)
+            .absolute(px, py)
             .live_offset(&track.tween)
             .transition(Transition::none())
             .frame_motion(Anim::INSTANT);
@@ -762,10 +762,10 @@ fn typing_canvas(
         let (cx, cy, cw, ch, cr) = match s.config.caret_style {
             CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0, 1.5),
             CaretStyle::Block => (
-                target_caret_x,
-                target_caret_y + 2.0,
-                char_w,
-                line_h - 4.0,
+                target_caret_x - 1.0,
+                target_caret_y,
+                char_w + 2.0,
+                line_h,
                 3.0,
             ),
             CaretStyle::Underline => (

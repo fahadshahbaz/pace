@@ -205,7 +205,7 @@ pub(super) fn caret_card(
     let cx = typed.len() as f32 * char_w;
     let (bx, by, bw, bh, br) = match style {
         CaretStyle::Line => (cx, 1.0, 2.0, lh - 2.0, 1.0),
-        CaretStyle::Block => (cx, 1.0, char_w, lh - 2.0, 2.0),
+        CaretStyle::Block => (cx - 1.0, 0.0, char_w + 2.0, lh, 2.5),
         CaretStyle::Underline => (cx, lh - 2.5, char_w, 2.0, 1.0),
     };
 
