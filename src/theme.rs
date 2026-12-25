@@ -2,6 +2,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::SystemTime;
 
 use rune::Color;
 
@@ -510,6 +511,29 @@ pub fn next_theme_id(current_id: &str) -> &'static str {
 pub const CUSTOM_THEME_ID: &str = "custom";
 pub const CUSTOM_THEME_NAME: &str = "Custom";
 pub const CUSTOM_THEME_DESC: &str = "Color overrides from colors.ini";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub modified: Option<SystemTime>,
+    pub len: u64,
+    #[cfg(unix)]
+    pub ino: u64,
+}
+
+pub fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let ino = {
+        use std::os::unix::fs::MetadataExt;
+        meta.ino()
+    };
+    Some(FileStamp {
+        modified: meta.modified().ok(),
+        len: meta.len(),
+        #[cfg(unix)]
+        ino,
+    })
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ColorOverrides {

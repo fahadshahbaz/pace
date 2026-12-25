@@ -160,6 +160,7 @@ pub struct TimerDeadlines {
     pub reset_reset_at: Option<f64>,
     pub toast_clear_at: Option<f64>,
     pub pending_geometry_save_at: Option<f64>,
+    pub next_colors_check_at: Option<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -209,6 +210,7 @@ impl GhostTrack {
 pub struct AppState {
     pub config: Config,
     pub color_overrides: ColorOverrides,
+    pub colors_stamp: Option<theme::FileStamp>,
     pub custom_theme: Option<Theme>,
     pub use_custom_theme: bool,
     pub active_theme: Theme,
@@ -311,7 +313,9 @@ impl AppState {
         let active_family = fonts::family_for(&config.font_family);
         let char_width_ratio = fonts::measure_char_width_ratio(&config.font_family);
 
-        let color_overrides = ColorOverrides::load(&config.colors_path());
+        let colors_path = config.colors_path();
+        let colors_stamp = theme::file_stamp(&colors_path);
+        let color_overrides = ColorOverrides::load(&colors_path);
         let base_theme = find_theme(&config.theme_id);
         let custom_theme = (!color_overrides.is_empty()).then(|| color_overrides.apply(base_theme));
         let use_custom_theme = custom_theme.is_some();
@@ -320,6 +324,7 @@ impl AppState {
         let mut state = Self {
             config,
             color_overrides,
+            colors_stamp,
             custom_theme,
             use_custom_theme,
             active_theme,
@@ -1302,6 +1307,46 @@ impl AppState {
         self.save_config();
     }
 
+    pub fn apply_color_overrides(&mut self, new_overrides: ColorOverrides) -> bool {
+        if new_overrides == self.color_overrides {
+            return false;
+        }
+        let had_custom = self.custom_theme.is_some();
+        self.color_overrides = new_overrides;
+        if new_overrides.is_empty() {
+            self.custom_theme = None;
+            if self.use_custom_theme {
+                self.use_custom_theme = false;
+                self.active_theme = *find_theme(&self.config.theme_id);
+            }
+        } else {
+            let base = find_theme(&self.config.theme_id);
+            let custom = new_overrides.apply(base);
+            self.custom_theme = Some(custom);
+            if self.use_custom_theme || !had_custom {
+                self.use_custom_theme = true;
+                self.active_theme = custom;
+            }
+        }
+        self.commands = build_commands(&self.system_fonts, self.custom_theme.as_ref());
+        true
+    }
+
+    pub fn reload_colors_if_changed(&mut self) -> bool {
+        let path = self.config.colors_path();
+        let stamp = theme::file_stamp(&path);
+        if stamp == self.colors_stamp {
+            return false;
+        }
+        self.colors_stamp = stamp;
+        let new_overrides = if stamp.is_some() {
+            ColorOverrides::load(&path)
+        } else {
+            ColorOverrides::default()
+        };
+        self.apply_color_overrides(new_overrides)
+    }
+
     pub fn next_theme(&mut self) {
         if self.custom_theme.is_some() {
             let list = themes();
@@ -1504,6 +1549,7 @@ fn setup(s: &mut AppState, waker: rune::Waker) {
 
 const UPDATE_CHECK_MIN_SECS: f64 = 0.70;
 const UPDATE_FEEDBACK_SECS: f64 = 2.5;
+const COLORS_RELOAD_INTERVAL_SECS: f64 = 1.0;
 
 fn apply_update_status(s: &mut AppState, status: updater::UpdateStatus, now: f64, tx: &mut Tx) {
     let was_manual = s.updater.check_started_at.is_some();
@@ -1615,6 +1661,25 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     {
         s.timers.pending_geometry_save_at = None;
         s.save_config();
+    }
+
+    if !is_headless_invocation() {
+        if let Some(due) = s.timers.next_colors_check_at {
+            if now >= due {
+                let next = now + COLORS_RELOAD_INTERVAL_SECS;
+                s.timers.next_colors_check_at = Some(next);
+                tx.wake_at(next);
+                if s.reload_colors_if_changed() {
+                    changed = true;
+                }
+            } else {
+                tx.wake_at(due);
+            }
+        } else {
+            let next = now + COLORS_RELOAD_INTERVAL_SECS;
+            s.timers.next_colors_check_at = Some(next);
+            tx.wake_at(next);
+        }
     }
 
     if let Some(due) = s.timers.fail_restart_at
@@ -2124,5 +2189,88 @@ mod tests {
                 preview_click: false,
             }
         );
+    }
+
+    #[test]
+    fn live_color_overrides_reload_should_respect_active_selection() {
+        let dir = std::env::temp_dir().join(format!("pace-live-colors-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.ini");
+        let colors_path = Config::colors_path_for(&cfg_path);
+
+        let mut cfg = Config::with_defaults(cfg_path);
+        cfg.theme_id = "nord".to_owned();
+        let base = *find_theme("nord");
+        let mut state = AppState {
+            config: cfg,
+            color_overrides: ColorOverrides::default(),
+            colors_stamp: None,
+            custom_theme: None,
+            use_custom_theme: false,
+            active_theme: base,
+            engine: Engine::new("english_200"),
+            stats: StatsStore::open_memory(),
+            sound: SoundManager::new("off".to_owned(), 0.0),
+            commands: build_commands(&[], None),
+            page: Page::Typing,
+            stats_origin: Page::Typing,
+            settings_ui: SettingsUiState::default(),
+            palette: PaletteState::default(),
+            layout_cache: LayoutCache::default(),
+            window_w: 1000.0,
+            system_fonts: Vec::new(),
+            active_family: Family::Mono,
+            char_width_ratio: fonts::DEFAULT_CHAR_WIDTH_RATIO,
+            caret_visible: true,
+            ghost_cursor_wpm: 0.0,
+            ghost_track: None,
+            clear_confirming: false,
+            toast: None,
+            timers: TimerDeadlines::default(),
+            last_result_is_pb: false,
+            last_result_pb_ref: 0.0,
+            hover: HoverState::default(),
+            history_filter: "all",
+            history_limit: 25,
+            stats_snapshot: StatsSnapshot::default(),
+            stats_error: None,
+            changelog_open: false,
+            updater: UpdaterState::default(),
+            fonts_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            waker: None,
+        };
+
+        // Writing colors.ini for the first time activates Custom immediately.
+        std::fs::write(&colors_path, "bg = #101218\naccent = #7aa2f7\n").unwrap();
+        assert!(state.reload_colors_if_changed());
+        assert!(state.use_custom_theme);
+        assert_eq!(state.active_theme.id, CUSTOM_THEME_ID);
+        // Repeating with no file change is a no-op.
+        assert!(!state.reload_colors_if_changed());
+
+        // Switching to a built-in theme keeps the user's choice when colors.ini updates.
+        state.set_theme("nord");
+        assert!(!state.use_custom_theme);
+        assert_eq!(state.active_theme.id, "nord");
+        std::fs::write(&colors_path, "bg = #181a24\naccent = #ff8800\n# updated\n").unwrap();
+        assert!(state.reload_colors_if_changed());
+        assert!(!state.use_custom_theme);
+        assert_eq!(state.active_theme.id, "nord");
+        assert!(state.custom_theme.is_some());
+
+        // Switching back to Custom picks up the refreshed palette.
+        state.set_theme(CUSTOM_THEME_ID);
+        assert!(state.use_custom_theme);
+        assert_eq!(state.active_theme.id, CUSTOM_THEME_ID);
+
+        // Removing colors.ini falls back cleanly to the configured built-in theme.
+        std::fs::remove_file(&colors_path).unwrap();
+        assert!(state.reload_colors_if_changed());
+        assert!(!state.use_custom_theme);
+        assert_eq!(state.active_theme.id, "nord");
+        assert!(state.custom_theme.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
