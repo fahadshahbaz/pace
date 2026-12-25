@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static CACHE_SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 use std::thread;
 use std::time::UNIX_EPOCH;
 
@@ -194,7 +197,8 @@ fn valid_ratio(ratio: f32) -> bool {
 }
 
 fn load_font_ratio_cache(path: &Path) -> Vec<FontRatioCacheEntry> {
-    let Ok(content) = fs::read_to_string(path) else {
+    let Ok(content) = crate::config::read_text_bounded(path, crate::config::MAX_TEXT_FILE_BYTES)
+    else {
         return Vec::new();
     };
     let mut entries = Vec::new();
@@ -249,8 +253,18 @@ fn save_font_ratio_cache(path: &Path, entries: &[FontRatioCacheEntry]) {
             e.key, e.path, e.mtime_secs, e.mtime_nanos, e.len, e.ratio
         ));
     }
-    let tmp = path.with_extension(format!("cache.{}.tmp", std::process::id()));
-    if fs::write(&tmp, body).is_ok() && fs::rename(&tmp, path).is_err() {
+    let seq = CACHE_SAVE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("cache.{}.{seq}.tmp", std::process::id()));
+    let write_ok = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(body.as_bytes())?;
+            f.sync_all()
+        })
+        .is_ok();
+    if !write_ok || fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
     }
 }

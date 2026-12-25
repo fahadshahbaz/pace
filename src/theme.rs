@@ -522,6 +522,9 @@ pub struct FileStamp {
 
 pub fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = fs::metadata(path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
     #[cfg(unix)]
     let ino = {
         use std::os::unix::fs::MetadataExt;
@@ -590,7 +593,7 @@ pub fn parse_hex_color(raw: &str) -> Option<(u32, Option<f32>)> {
 
 impl ColorOverrides {
     pub fn load(path: &Path) -> Self {
-        match fs::read_to_string(path) {
+        match crate::config::read_text_bounded(path, crate::config::MAX_TEXT_FILE_BYTES) {
             Ok(content) => Self::parse(&content),
             Err(err) if err.kind() == ErrorKind::NotFound => Self::default(),
             Err(err) => {

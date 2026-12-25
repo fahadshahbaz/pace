@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -303,7 +303,7 @@ impl Config {
 
     pub fn load_from(path: PathBuf) -> Self {
         let mut cfg = Self::with_defaults(path);
-        let Ok(content) = fs::read_to_string(&cfg.path) else {
+        let Ok(content) = read_text_bounded(&cfg.path, MAX_TEXT_FILE_BYTES) else {
             return cfg;
         };
         cfg.parse_ini(&content);
@@ -587,6 +587,30 @@ impl Config {
         }
         write_res
     }
+}
+
+pub(crate) const MAX_TEXT_FILE_BYTES: usize = 64 * 1024;
+
+/// Reads a regular file (following symlinks for dotfiles/Nix) up to `max_bytes`.
+pub(crate) fn read_text_bounded(path: &Path, max_bytes: usize) -> std::io::Result<String> {
+    let meta = fs::metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let file = fs::File::open(path)?;
+    let mut buf = Vec::new();
+    file.take((max_bytes + 1) as u64).read_to_end(&mut buf)?;
+    if buf.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds maximum allowed size",
+        ));
+    }
+    String::from_utf8(buf)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid UTF-8"))
 }
 
 fn parse_bool(s: &str) -> Option<bool> {
