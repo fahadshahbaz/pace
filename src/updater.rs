@@ -91,17 +91,51 @@ impl PartialOrd for SemVer {
     }
 }
 
+fn is_valid_semver_ident(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn parse_semver(s: &str) -> Option<SemVer> {
-    let trimmed = s.trim().trim_start_matches(['v', 'V']);
-    let no_build = trimmed.split('+').next()?;
-    let (core, pre_str) = match no_build.split_once('-') {
+    if s.is_empty()
+        || s.bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return None;
+    }
+    let trimmed = s.strip_prefix(['v', 'V']).unwrap_or(s);
+    let (without_build, build_meta) = match trimmed.split_once('+') {
+        Some((rest, build)) => (rest, Some(build)),
+        None => (trimmed, None),
+    };
+    if let Some(build) = build_meta
+        && (build.is_empty() || !build.split('.').all(is_valid_semver_ident))
+    {
+        return None;
+    }
+    let (core, pre_str) = match without_build.split_once('-') {
         Some((c, p)) => (c, Some(p)),
-        None => (no_build, None),
+        None => (without_build, None),
     };
     let mut parts = core.split('.');
-    let major = parts.next()?.parse::<u64>().ok()?;
-    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
-    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let major_str = parts.next()?;
+    if major_str.is_empty() || !major_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let major = major_str.parse::<u64>().ok()?;
+    let minor = match parts.next() {
+        Some(m) if !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()) => {
+            m.parse::<u64>().ok()?
+        }
+        Some(_) => return None,
+        None => 0,
+    };
+    let patch = match parts.next() {
+        Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
+            p.parse::<u64>().ok()?
+        }
+        Some(_) => return None,
+        None => 0,
+    };
     if parts.next().is_some() {
         return None;
     }
@@ -111,10 +145,13 @@ fn parse_semver(s: &str) -> Option<SemVer> {
             return None;
         }
         for id in p.split('.') {
-            if id.is_empty() {
+            if !is_valid_semver_ident(id) {
                 return None;
             }
             if id.bytes().all(|b| b.is_ascii_digit()) {
+                if id.len() > 1 && id.starts_with('0') {
+                    return None;
+                }
                 pre.push(PreId::Num(id.parse::<u64>().ok()?));
             } else {
                 pre.push(PreId::Str(id.to_owned()));
@@ -355,8 +392,9 @@ pub fn parse_latest_release(json: &str) -> Option<ReleaseInfo> {
     }
 
     let tag = tag?;
-    let version = tag.trim().trim_start_matches(['v', 'V']).to_owned();
-    if version.is_empty() || parse_semver(&version).is_none() {
+    parse_semver(&tag)?;
+    let version = tag.strip_prefix(['v', 'V']).unwrap_or(&tag).to_owned();
+    if version.is_empty() {
         return None;
     }
     let html_url = html_url
@@ -388,6 +426,7 @@ pub fn check_latest_release() -> Result<ReleaseInfo, String> {
             "Accept: application/vnd.github+json",
             "-H",
             &format!("User-Agent: {ua}"),
+            "--",
             &url,
         ])
         .output()
@@ -442,10 +481,10 @@ pub fn relaunch(exe_path: &Path) -> Result<(), String> {
 }
 
 pub fn open_url(url: &str) {
-    if !url.starts_with("https://") {
+    if !is_allowed_release_url(url) {
         return;
     }
-    let _ = Command::new("xdg-open").arg(url).spawn();
+    let _ = Command::new("xdg-open").args(["--", url]).spawn();
 }
 
 fn linux_arch() -> Result<&'static str, String> {
@@ -586,6 +625,7 @@ fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
 
 fn compute_sha256(path: &Path) -> Result<String, String> {
     let out = Command::new("sha256sum")
+        .arg("--")
         .arg(path)
         .output()
         .map_err(|_| "sha256sum not found".to_owned())?;
@@ -705,6 +745,20 @@ fn install_desktop_entry(src: &Path, dst: &Path, exe_path: &Path) {
     }
 }
 
+const MAX_SUMS_BYTES: usize = 1024 * 1024;
+
+fn read_sums_bounded(path: &Path) -> Result<String, String> {
+    let file = open_regular_nofollow(path)?;
+    let mut buf = Vec::new();
+    file.take((MAX_SUMS_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
+    if buf.len() > MAX_SUMS_BYTES {
+        return Err("SHA256SUMS exceeds maximum allowed size".to_owned());
+    }
+    String::from_utf8(buf).map_err(|_| "SHA256SUMS is not valid UTF-8".to_owned())
+}
+
 pub fn run_cli_update() -> Result<(), String> {
     install_latest_release(true).map(|_| ())
 }
@@ -766,10 +820,10 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
             "10",
             "--max-time",
             "120",
-            &format!("{base_url}/{asset}"),
             "-o",
         ])
         .arg(&archive)
+        .args(["--", &format!("{base_url}/{asset}")])
         .status()
         .map_err(|_| "curl not available".to_owned())?;
     if !dl_archive.success() {
@@ -788,18 +842,17 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
             "10",
             "--max-time",
             "30",
-            &format!("{base_url}/SHA256SUMS"),
             "-o",
         ])
         .arg(&sums_path)
+        .args(["--", &format!("{base_url}/SHA256SUMS")])
         .status()
         .map_err(|_| "curl not available".to_owned())?;
     if !dl_sums.success() {
         return Err("failed to download SHA256SUMS".to_owned());
     }
 
-    let sums =
-        fs::read_to_string(&sums_path).map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
+    let sums = read_sums_bounded(&sums_path)?;
     let expected = expected_sha256(&sums, &asset)
         .ok_or_else(|| format!("checksum entry for {asset} not found"))?;
     let actual = compute_sha256(&archive)?;
@@ -810,7 +863,7 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
     let untar = Command::new("tar")
         .args(["-xzf"])
         .arg(&archive)
-        .arg("-C")
+        .args(["--no-same-owner", "--no-same-permissions", "-C"])
         .arg(tmp_dir.path())
         .status()
         .map_err(|_| "tar not available".to_owned())?;
@@ -920,6 +973,35 @@ mod tests {
             "tag_name": "v9.9.9"
         }"#;
         assert!(parse_latest_release(dup_key).is_none());
+    }
+
+    #[test]
+    fn parse_semver_and_url_should_reject_unsafe_characters() {
+        assert!(parse_semver("v1.2.3-rc.1").is_some());
+        assert!(parse_semver("1.2.3+build.42").is_some());
+        for bad in [
+            "v1.0.0-../../evil",
+            "v1.0.0-rc?foo=bar",
+            "v1.0.0-rc#frag",
+            "v1.0.0-rc\x1b[31m",
+            "v1.0.0-rc 1",
+            " v1.0.0",
+            "v1.0.0+bad/meta",
+            "v1.0.0-01",
+            "v1.a.0",
+        ] {
+            assert!(parse_semver(bad).is_none(), "expected reject for {bad:?}");
+        }
+        assert!(is_allowed_release_url(
+            "https://github.com/fahadshahbaz/pace/releases/tag/v0.5.0"
+        ));
+        assert!(!is_allowed_release_url("https://example.com/evil"));
+        assert!(!is_allowed_release_url(
+            "https://github.com/fahadshahbaz/pace/releases/tag/v0.5.0\\x"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://github.com/fahadshahbaz/pace/releases/tag/v0.5.0\n"
+        ));
     }
 
     #[test]
