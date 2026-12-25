@@ -2,8 +2,8 @@ use std::borrow::Cow;
 
 use rune::tok::Family;
 use rune::{
-    Anim, Color, Cursor, Curve, El, Icon, MotionBlur, MotionIntent, Span, Transition, Tx, col, el,
-    icon, rich, row, spacer, text,
+    Anim, Cursor, Curve, El, Icon, MotionBlur, MotionIntent, Span, Transition, Tx, col, el, icon,
+    rich, row, spacer, text,
 };
 
 use super::layout::{LayoutCache, typing_arena_width};
@@ -35,7 +35,7 @@ fn mode_notice_badge(
         .radius(6.0)
         .items_center()
         .opacity(0.75)
-        .hover(Color::WHITE.alpha(0.05))
+        .hover(theme.ink_overlay(0.05))
         .cursor(Cursor::Pointer)
         .child(icon(ico, 14.0).color(theme.text_subtle))
         .child(

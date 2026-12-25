@@ -20,7 +20,7 @@
 - **Ghost cursor**: Race your PB, recent average, daily best, last test, or a custom WPM target (committed mistakes push it ahead, matching Monkeytype).
 - **Modes & modifiers**: Word (`10` to `100`) and timed (`15` to `120`s) tests, punctuation, numbers, difficulty (`expert`, `master`), min speed/accuracy limits, and 4 English lists (`200` to `10k`).
 - **Results & local stats**: Net/raw WPM, accuracy, consistency, interactive chart, 52-week heatmap, personal bests, CSV export, and missed-word drills, stored locally in SQLite.
-- **Themes, fonts & scaling**: 16 built-in themes plus optional `colors.ini` overrides, system monospace font picker, auto/manual UI scaling, alignment presets, and searchable settings.
+- **Themes, fonts & scaling**: 19 built-in themes plus optional `colors.ini` overrides, system monospace font picker, auto/manual UI scaling, alignment presets, and searchable settings.
 - **Keypress audio**: NovelKeys Cream, Akko Lavender, and Rubber Keys sound packs with pure-Rust native playback.
 
 ## Keyboard-First Workflow

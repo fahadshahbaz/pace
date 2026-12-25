@@ -51,7 +51,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .pb(12.0)
         .items_center()
         .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.06))
         .child(
             tactile(
                 row()
@@ -150,7 +150,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
 
     // Single flat borderless overview strip — one focal accent (best wpm), zero card soup.
-    let v_sep = || el().w(1.0).h(36.0).fill(Color::WHITE.alpha(0.06));
+    let v_sep = || el().w(1.0).h(36.0).fill(theme.ink_overlay(0.06));
     let vitals = row()
         .w_full()
         .px(20.0)
@@ -372,7 +372,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .pb(8.0)
                 .items_center()
                 .justify_between()
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.06))
                 .child(
                     text("momentum")
                         .font(fonts::style(font, 13.0, 600.0))
@@ -389,7 +389,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .w_full()
                 .py(8.0)
                 .gap(16.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.05))
                 .child(
                     el().grow(1.0).child(
                         text("metric")
@@ -422,7 +422,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     for (idx, (lbl, best, avg, rec, up)) in mom_rows.iter().enumerate() {
         let mut r = row().w_full().py(9.0).gap(16.0).items_center();
         if idx + 1 < mom_rows.len() {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.04));
+            r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.04));
         }
         let rec_cell = match up {
             Some(true) => row()
@@ -534,7 +534,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .pb(10.0)
                 .justify_between()
                 .items_center()
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.06))
                 .child(
                     row()
                         .gap(10.0)
@@ -558,7 +558,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .px(10.0)
                 .py(8.0)
                 .gap(12.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.05))
                 .child(hist_hdr("date", 148.0, false, font, theme))
                 .child(hist_hdr("mode", 104.0, false, font, theme))
                 .child(hist_hdr("wpm", 68.0, true, font, theme))
@@ -610,9 +610,9 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .gap(12.0)
                 .radius(5.0)
                 .items_center()
-                .hover(Color::WHITE.alpha(0.035));
+                .hover(theme.ink_overlay(0.035));
             if idx + 1 < snap.history.len() {
-                hr = hr.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.035));
+                hr = hr.border_sides([0.0, 0.0, 1.0, 0.0], theme.ink_overlay(0.035));
             }
             hist_section = hist_section.child(
                 hr.child(hist_cell(

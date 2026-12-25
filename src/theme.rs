@@ -27,6 +27,21 @@ pub struct Theme {
     pub overflow: Color,
 }
 
+impl Theme {
+    pub fn is_dark(&self) -> bool {
+        color_luminance(self.bg) < 0.25
+    }
+
+    /// Subtle translucent foreground tint for hairlines and row hovers across dark and light themes.
+    pub fn ink_overlay(&self, alpha: f32) -> Color {
+        if self.is_dark() {
+            Color::WHITE.alpha(alpha)
+        } else {
+            Color::BLACK.alpha(alpha)
+        }
+    }
+}
+
 pub fn lin_to_srgb(v: f32) -> f32 {
     let v = v.clamp(0.0, 1.0);
     if v <= 0.003_130_8 {
@@ -169,8 +184,8 @@ fn make_theme(
     }
 }
 
-pub fn themes() -> &'static [Theme; 16] {
-    static CACHE: OnceLock<[Theme; 16]> = OnceLock::new();
+pub fn themes() -> &'static [Theme; 19] {
+    static CACHE: OnceLock<[Theme; 19]> = OnceLock::new();
     CACHE.get_or_init(|| {
         [
             make_theme(
@@ -428,6 +443,54 @@ pub fn themes() -> &'static [Theme; 16] {
                 0x6fb8e3,
                 0xf07c86,
                 0xe06370,
+            ),
+            make_theme(
+                "paper",
+                "Paper",
+                "Soft matte light paper with crisp charcoal ink",
+                0xf4f2ed,
+                0xe9e6df,
+                0xdcd8cf,
+                0x1e1e1e,
+                0.12,
+                0x1f1f1d,
+                0x85827b,
+                0x5f5c55,
+                0x2c2b28,
+                0xb43c3c,
+                0xc7524a,
+            ),
+            make_theme(
+                "serika-light",
+                "Serika Light",
+                "Classic Monkeytype amber gold on soft warm gray",
+                0xe1e1e3,
+                0xd4d4d7,
+                0xc6c6ca,
+                0x323437,
+                0.14,
+                0x2b2d30,
+                0x76787d,
+                0x52555a,
+                0x7d5800,
+                0xa83232,
+                0xba4b3f,
+            ),
+            make_theme(
+                "catppuccin-latte",
+                "Catppuccin Latte",
+                "Soothing pastel light theme with royal blue accent",
+                0xeff1f5,
+                0xe0e4ec,
+                0xd2d6e0,
+                0x4c4f69,
+                0.14,
+                0x3c3f56,
+                0x7c7f93,
+                0x5c5f77,
+                0x1857d8,
+                0xc20f35,
+                0xd20f39,
             ),
         ]
     })
