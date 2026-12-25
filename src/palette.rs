@@ -1018,11 +1018,16 @@ pub fn palette_view(s: &AppState) -> El {
         .on_press(|_: &mut AppState| {})
         .child(search_box);
 
+    const ROW_H: f32 = 34.0;
+    const ROW_GAP: f32 = 2.0;
+    const VISIBLE_ROWS: usize = 8;
+    const LIST_MAX_H: f32 = ROW_H * VISIBLE_ROWS as f32 + ROW_GAP * (VISIBLE_ROWS - 1) as f32;
+
     if !query_str.trim().is_empty() {
         let mut list = col()
             .key("palette-list")
             .w_full()
-            .gap(2.0)
+            .gap(ROW_GAP)
             .transition(Transition::none())
             .child_exit(Transition::none())
             .child_exit_motion(Anim::INSTANT);
@@ -1062,7 +1067,7 @@ pub fn palette_view(s: &AppState) -> El {
 
                 let row_el = row()
                     .key(format!("cmd-{}", item.id))
-                    .h(34.0)
+                    .h(ROW_H)
                     .mx(6.0)
                     .px(10.0)
                     .gap(10.0)
@@ -1089,9 +1094,11 @@ pub fn palette_view(s: &AppState) -> El {
                 list = list.child(row_el);
             }
         }
-        card = card
-            .pb(6.0)
-            .child(list.scroll(ScrollSpec::default()).max_h(300.0).min_h(0.0));
+        card = card.pb(6.0).child(
+            list.scroll(ScrollSpec::default())
+                .max_h(LIST_MAX_H)
+                .min_h(0.0),
+        );
     }
 
     el().key("palette-backdrop")
