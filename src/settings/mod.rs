@@ -46,13 +46,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .on_input_key(
             |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| match ev.key {
                 Key::Escape => {
-                    if s.settings_ui.dropdown.is_some() {
-                        s.close_settings_dropdown();
-                    } else if !s.settings_ui.query.text.is_empty() {
-                        s.clear_settings_query(tx);
-                    } else {
-                        s.close_settings(tx);
-                    }
+                    s.handle_settings_escape(tx);
                     true
                 }
                 _ => false,

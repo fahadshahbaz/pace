@@ -1068,6 +1068,7 @@ impl AppState {
         self.settings_ui.reset_confirming = false;
         self.timers.reset_reset_at = None;
         self.settings_ui.query.clear();
+        self.settings_ui.query.focused = false;
         self.settings_ui.category = "general";
         self.settings_ui.dropdown = None;
         self.page = Page::Settings;
@@ -1081,6 +1082,7 @@ impl AppState {
         self.settings_ui.reset_confirming = false;
         self.timers.reset_reset_at = None;
         self.settings_ui.query.clear();
+        self.settings_ui.query.focused = false;
         self.settings_ui.dropdown = None;
         match self.settings_ui.origin {
             Page::Results => {
@@ -1124,6 +1126,20 @@ impl AppState {
         self.settings_ui.dropdown = None;
         tx.focus("settings-query", false);
         tx.instant();
+    }
+
+    pub fn handle_settings_escape(&mut self, tx: &mut Tx) {
+        if self.settings_ui.dropdown.is_some() {
+            self.close_settings_dropdown();
+        } else if !self.settings_ui.query.text.is_empty() {
+            self.clear_settings_query(tx);
+        } else if self.settings_ui.query.focused {
+            self.settings_ui.query.focused = false;
+            tx.blur();
+            tx.instant();
+        } else {
+            self.close_settings(tx);
+        }
     }
 
     pub fn toggle_settings_dropdown(&mut self, id: &'static str) {
@@ -1883,13 +1899,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if s.page == Page::Settings {
         if ev.key == Key::Escape {
-            if s.settings_ui.dropdown.is_some() {
-                s.close_settings_dropdown();
-            } else if !s.settings_ui.query.text.is_empty() {
-                s.clear_settings_query(tx);
-            } else {
-                s.close_settings(tx);
-            }
+            s.handle_settings_escape(tx);
             return true;
         }
         if !ev.mods.ctrl
