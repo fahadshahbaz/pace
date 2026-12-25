@@ -8,7 +8,8 @@ use super::widgets::{
 };
 use crate::AppState;
 use crate::config::{
-    PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
+    CaretStyle, GhostCursorMode, PRESET_GHOST_CURSOR_SPEEDS, PRESET_MIN_ACCURACIES,
+    PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
 };
 use crate::engine::{Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 use crate::fonts;
@@ -30,6 +31,9 @@ pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
         "difficulty" => "Difficulty",
         "min_acc" => "Minimum accuracy",
         "min_speed" => "Minimum speed",
+        "ghost_cursor" => "Ghost cursor",
+        "ghost_style" => "Ghost cursor style",
+        "ghost_speed" => "Ghost cursor speed",
         "sound" => "Sound pack",
         _ => dd_id,
     }
@@ -450,6 +454,76 @@ pub(super) fn build_dropdown_menu(
                             sp,
                             move |s, tx| {
                                 s.set_min_speed(speed, tx);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
+            "ghost_cursor" => (
+                "dd-ghost-cursor",
+                "Ghost cursor",
+                192.0,
+                GhostCursorMode::ALL
+                    .iter()
+                    .map(|&mode| {
+                        let active = s.config.ghost_cursor == mode;
+                        dropdown_option(
+                            format!("dd-opt-ghost-{}", mode.as_str()),
+                            None,
+                            mode.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, _tx| {
+                                s.set_ghost_cursor(mode);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
+            "ghost_style" => (
+                "dd-ghost-style",
+                "Ghost cursor style",
+                156.0,
+                [
+                    (CaretStyle::Line, "Line"),
+                    (CaretStyle::Block, "Block"),
+                    (CaretStyle::Underline, "Underline"),
+                ]
+                .iter()
+                .map(|&(style, lbl)| {
+                    let active = s.config.ghost_cursor_style == style;
+                    dropdown_option(
+                        format!("dd-opt-ghost-style-{}", style.as_str()),
+                        None,
+                        lbl.to_owned(),
+                        active,
+                        sp,
+                        move |s, _tx| {
+                            s.set_ghost_cursor_style(style);
+                            s.close_settings_dropdown();
+                        },
+                    )
+                })
+                .collect(),
+            ),
+            "ghost_speed" => (
+                "dd-ghost-speed",
+                "Ghost cursor speed",
+                156.0,
+                PRESET_GHOST_CURSOR_SPEEDS
+                    .iter()
+                    .map(|&speed| {
+                        let active = s.config.ghost_cursor_speed == speed;
+                        dropdown_option(
+                            format!("dd-opt-ghost-speed-{speed}"),
+                            None,
+                            format!("{speed} WPM"),
+                            active,
+                            sp,
+                            move |s, _tx| {
+                                s.set_ghost_cursor_speed(speed);
                                 s.close_settings_dropdown();
                             },
                         )

@@ -6,7 +6,7 @@ use super::widgets::{
     nearest_stop, ring_in, round_toggle, setting_row, setting_row_wrap, slider_control,
     stepped_slider, theme_dots, title_lang, ui_scale_label, volume_meta,
 };
-use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
+use crate::config::{CaretStyle, GhostCursorMode, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use crate::engine::{Difficulty, TestMode};
 use crate::fonts;
 use crate::theme::Theme;
@@ -203,6 +203,70 @@ impl<'a> TabViewCtx<'a> {
                     s.set_smooth_caret(!s.config.smooth_caret);
                 },
             ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn ghost_cursor_row(&self) -> El {
+        let lbl = self.s.config.ghost_cursor.label();
+        setting_row(
+            "row-ghost-cursor",
+            "Ghost cursor",
+            "Race against PB, average, daily best, last test, or custom speed",
+            dropdown_trigger(
+                "dd-ghost-cursor",
+                "ghost_cursor",
+                self.dd_open("ghost_cursor"),
+                None,
+                lbl,
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn ghost_cursor_style_row(&self) -> El {
+        let enabled = self.s.config.ghost_cursor != GhostCursorMode::Off;
+        let lbl = match self.s.config.ghost_cursor_style {
+            CaretStyle::Line => "Line",
+            CaretStyle::Block => "Block",
+            CaretStyle::Underline => "Underline",
+        };
+        let control = dropdown_trigger(
+            "dd-ghost-style",
+            "ghost_style",
+            self.dd_open("ghost_style"),
+            None,
+            lbl,
+            self.sp,
+        )
+        .opacity(if enabled { 1.0 } else { 0.42 });
+        setting_row(
+            "row-ghost-style",
+            "Ghost cursor style",
+            "Shape of the ghost cursor while typing",
+            control,
+            self.sp,
+        )
+    }
+
+    pub(super) fn ghost_cursor_speed_row(&self) -> El {
+        let enabled = self.s.config.ghost_cursor == GhostCursorMode::Custom;
+        let lbl = format!("{} WPM", self.s.config.ghost_cursor_speed);
+        let control = dropdown_trigger(
+            "dd-ghost-speed",
+            "ghost_speed",
+            self.dd_open("ghost_speed"),
+            None,
+            &lbl,
+            self.sp,
+        )
+        .opacity(if enabled { 1.0 } else { 0.42 });
+        setting_row(
+            "row-ghost-speed",
+            "Ghost cursor speed",
+            "Target speed when Ghost cursor is set to Custom",
+            control,
             self.sp,
         )
     }

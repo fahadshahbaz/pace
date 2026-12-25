@@ -9,7 +9,7 @@ use rune::{
 use super::layout::{LayoutCache, typing_arena_width};
 use super::{app_footer, key_hint};
 use crate::AppState;
-use crate::config::CaretStyle;
+use crate::config::{CaretStyle, GhostCursorMode};
 use crate::engine::{
     Difficulty, EngineState, FailReason, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
 };
@@ -337,6 +337,24 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 }),
             );
         }
+        if s.config.ghost_cursor != GhostCursorMode::Off {
+            let label = if s.ghost_cursor_wpm > 0.0 {
+                format!(
+                    "{} {} wpm",
+                    s.config.ghost_cursor.short_label(),
+                    s.ghost_cursor_wpm.round() as u32
+                )
+            } else {
+                format!("{} (no data)", s.config.ghost_cursor.short_label())
+            };
+            notices = notices.child(
+                mode_notice_badge("ghost-cursor-badge", &icons::CLOCK, label, font, theme)
+                    .on_press(|s: &mut AppState, _tx: &mut Tx| {
+                        let next = s.config.ghost_cursor.next_active();
+                        s.set_ghost_cursor(next);
+                    }),
+            );
+        }
         notices
     } else {
         let (hud_str, color) = if is_failed {
@@ -654,6 +672,34 @@ fn typing_canvas(
 
     let caret_active = !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
     let show_caret = s.caret_visible && caret_active;
+
+    // Ghost cursor glides on the GPU via Rune's linear render-time Tween, keyed per line so wraps snap cleanly.
+    if s.engine.state == EngineState::Running
+        && let Some(track) = &s.ghost_track
+        && track.line_idx >= first_visible
+        && track.line_idx <= last_visible
+    {
+        let (py, pw, ph, pr) = match s.config.ghost_cursor_style {
+            CaretStyle::Line => (2.0, 2.5, line_h - 4.0, 1.25),
+            CaretStyle::Block => (2.0, char_w, line_h - 4.0, 3.0),
+            CaretStyle::Underline => (line_h - 5.0, char_w, 3.0, 1.5),
+        };
+        let ghost = el()
+            .key(format!(
+                "ghost-cursor-{}-{}",
+                track.line_idx,
+                s.config.ghost_cursor_style.as_str()
+            ))
+            .motion_intent(MotionIntent::TYPING)
+            .size(pw, ph)
+            .radius(pr)
+            .fill(theme.text_subtle.alpha(0.50))
+            .absolute(0.0, py)
+            .live_offset(&track.tween)
+            .transition(Transition::none())
+            .frame_motion(Anim::INSTANT);
+        line_stack = line_stack.child(ghost);
+    }
 
     // Keep caret stably keyed across line wraps and idle blinks so its spring never resets.
     if caret_active {

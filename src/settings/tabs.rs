@@ -100,6 +100,32 @@ fn search_tab(
     if matches_query(
         raw_query,
         &[
+            "ghost",
+            "cursor",
+            "caret",
+            "pace",
+            "race",
+            "pb",
+            "average",
+            "daily",
+            "last",
+            "custom",
+            "speed",
+            "wpm",
+            "style",
+            "line",
+            "block",
+            "underline",
+        ],
+    ) {
+        appearance_rows.push(ctx.ghost_cursor_row());
+        appearance_rows.push(ctx.ghost_cursor_style_row());
+        appearance_rows.push(ctx.ghost_cursor_speed_row());
+        visible_dropdowns.extend(["ghost_cursor", "ghost_style", "ghost_speed"]);
+    }
+    if matches_query(
+        raw_query,
+        &[
             "shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage",
         ],
     ) {
@@ -267,24 +293,37 @@ fn appearance_tab(
     visible_dropdowns: &mut Vec<&'static str>,
 ) {
     groups.push(section_group(
+        "grp-caret",
+        "Caret",
+        ctx.sp,
+        vec![
+            ctx.caret_row(),
+            ctx.smooth_row(),
+            ctx.ghost_cursor_row(),
+            ctx.ghost_cursor_style_row(),
+            ctx.ghost_cursor_speed_row(),
+        ],
+    ));
+    groups.push(section_group(
         "grp-appearance",
         "Visual",
         ctx.sp,
         vec![
-            ctx.caret_row(),
             ctx.theme_row(),
             ctx.font_family_row(),
             ctx.ui_scale_row(),
             ctx.font_row(),
             ctx.align_row(),
             ctx.width_row(),
-            ctx.smooth_row(),
             ctx.keytips_row(),
             ctx.transparent_row(),
             ctx.opacity_row(),
         ],
     ));
     visible_dropdowns.extend([
+        "ghost_cursor",
+        "ghost_style",
+        "ghost_speed",
         "theme",
         "font_family",
         "ui_scale",

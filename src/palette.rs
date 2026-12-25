@@ -6,8 +6,8 @@ use rune::{
 };
 
 use crate::config::{
-    CaretStyle, PRESET_FONT_SIZES, PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES,
-    TestWidth, TextAlign,
+    CaretStyle, GhostCursorMode, PRESET_FONT_SIZES, PRESET_GHOST_CURSOR_SPEEDS,
+    PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
 };
 use crate::engine::{
     Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
@@ -30,6 +30,9 @@ pub enum CommandAction {
     SetMinSpeed(u32),
     SetSmoothCaret(bool),
     SetCaretStyle(CaretStyle),
+    SetGhostCursor(GhostCursorMode),
+    SetGhostCursorStyle(CaretStyle),
+    SetGhostCursorSpeed(u32),
     SetFontFamily(String),
     SetFontSize(u32),
     SetUiScale(u32),
@@ -168,6 +171,9 @@ impl CommandItem {
             CommandAction::SetMinSpeed(sp) => ctx.engine.min_speed == *sp,
             CommandAction::SetSmoothCaret(on) => ctx.config.smooth_caret == *on,
             CommandAction::SetCaretStyle(st) => ctx.config.caret_style == *st,
+            CommandAction::SetGhostCursor(m) => ctx.config.ghost_cursor == *m,
+            CommandAction::SetGhostCursorStyle(st) => ctx.config.ghost_cursor_style == *st,
+            CommandAction::SetGhostCursorSpeed(sp) => ctx.config.ghost_cursor_speed == *sp,
             CommandAction::SetFontFamily(name) => {
                 if name.is_empty() {
                     ctx.config.font_family.is_empty()
@@ -458,6 +464,61 @@ pub fn build_commands(
             "Caret",
             None,
             CommandAction::SetCaretStyle(style),
+        ));
+    }
+
+    for mode in GhostCursorMode::ALL {
+        let id = match mode {
+            GhostCursorMode::Off => "ghost-cursor-off",
+            GhostCursorMode::Pb => "ghost-cursor-pb",
+            GhostCursorMode::Average => "ghost-cursor-average",
+            GhostCursorMode::Daily => "ghost-cursor-daily",
+            GhostCursorMode::Last => "ghost-cursor-last",
+            GhostCursorMode::Custom => "ghost-cursor-custom",
+        };
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Ghost cursor > {}", mode.label()),
+            "Race against a target WPM with a ghost cursor".to_owned(),
+            "Caret",
+            None,
+            CommandAction::SetGhostCursor(mode),
+        ));
+    }
+
+    for (style, id) in [
+        (CaretStyle::Block, "ghost-style-block"),
+        (CaretStyle::Line, "ghost-style-line"),
+        (CaretStyle::Underline, "ghost-style-underline"),
+    ] {
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Ghost cursor style > {}", style.as_str()),
+            "Shape of the ghost cursor".to_owned(),
+            "Caret",
+            None,
+            CommandAction::SetGhostCursorStyle(style),
+        ));
+    }
+
+    for &speed in &PRESET_GHOST_CURSOR_SPEEDS {
+        let id = match speed {
+            40 => "ghost-speed-40",
+            60 => "ghost-speed-60",
+            80 => "ghost-speed-80",
+            100 => "ghost-speed-100",
+            120 => "ghost-speed-120",
+            140 => "ghost-speed-140",
+            160 => "ghost-speed-160",
+            _ => "ghost-speed-180",
+        };
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Ghost cursor speed > {speed} WPM"),
+            "Custom target speed for the ghost cursor".to_owned(),
+            "Caret",
+            None,
+            CommandAction::SetGhostCursorSpeed(speed),
         ));
     }
 
@@ -813,6 +874,9 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetMinSpeed(sp) => s.set_min_speed(sp, tx),
         CommandAction::SetSmoothCaret(on) => s.set_smooth_caret(on),
         CommandAction::SetCaretStyle(st) => s.set_caret_style(st),
+        CommandAction::SetGhostCursor(m) => s.set_ghost_cursor(m),
+        CommandAction::SetGhostCursorStyle(st) => s.set_ghost_cursor_style(st),
+        CommandAction::SetGhostCursorSpeed(sp) => s.set_ghost_cursor_speed(sp),
         CommandAction::SetFontFamily(name) => s.set_font_family(&name),
         CommandAction::SetFontSize(sz) => s.set_font_size(sz, true),
         CommandAction::SetUiScale(pct) => s.set_ui_scale(pct),
@@ -1157,6 +1221,36 @@ mod tests {
         assert_eq!(custom_cmd.title, "Theme > Custom");
         assert!(custom_cmd.is_active_in(ctx));
         assert!(!mono_cmd.is_active_in(ctx));
+    }
+
+    #[test]
+    fn ghost_cursor_commands_should_be_searchable_and_track_active_state() {
+        let mut cfg = crate::config::Config::with_defaults(std::path::PathBuf::from(
+            "/tmp/unused-palette-ghost-test.ini",
+        ));
+        cfg.ghost_cursor = GhostCursorMode::Custom;
+        cfg.ghost_cursor_style = CaretStyle::Underline;
+        cfg.ghost_cursor_speed = 120;
+        let engine = crate::engine::Engine::with_seed("english_200", 7);
+        let ctx = ActiveContext {
+            active_theme_id: "monochrome",
+            config: &cfg,
+            engine: &engine,
+            sound_pack: "off",
+            sound_volume: 0.5,
+        };
+        let cmds = build_commands(&[], None);
+        let custom_cmd = cmds.iter().find(|c| c.id == "ghost-cursor-custom").unwrap();
+        let pb_cmd = cmds.iter().find(|c| c.id == "ghost-cursor-pb").unwrap();
+        let style_cmd = cmds
+            .iter()
+            .find(|c| c.id == "ghost-style-underline")
+            .unwrap();
+        let speed_cmd = cmds.iter().find(|c| c.id == "ghost-speed-120").unwrap();
+        assert!(custom_cmd.is_active_in(ctx));
+        assert!(!pb_cmd.is_active_in(ctx));
+        assert!(style_cmd.is_active_in(ctx));
+        assert!(speed_cmd.is_active_in(ctx));
     }
 
     #[test]

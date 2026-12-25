@@ -20,7 +20,7 @@ use std::time::Duration;
 use rune::tok::Family;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
-use config::{CaretStyle, Config, PRESET_FONT_SIZES, TestWidth, TextAlign};
+use config::{CaretStyle, Config, GhostCursorMode, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use engine::{Difficulty, Engine, EngineState, TestMode};
 use palette::{CommandItem, build_commands};
 use sound::SoundManager;
@@ -162,6 +162,50 @@ pub struct TimerDeadlines {
     pub pending_geometry_save_at: Option<f64>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GhostKey {
+    line_idx: usize,
+    line_x: i32,
+    line_end_x: i32,
+    line_y: i32,
+    correction: usize,
+}
+
+#[derive(Clone, Copy)]
+struct GhostAnchor {
+    line_idx: usize,
+    x: f32,
+    x_end: f32,
+    ly: f32,
+    rem_chars: f64,
+    at_or_past_end: bool,
+    key: GhostKey,
+}
+
+#[derive(Clone)]
+pub struct GhostTrack {
+    pub line_idx: usize,
+    key: GhostKey,
+    pub next_wrap_secs: f64,
+    pub tween: rune::Tween<[f32; 2]>,
+    from_x: f32,
+    to_x: f32,
+    start_elapsed: f64,
+    duration_secs: f64,
+    /// Set while the ghost is catching up/rewinding after a correction.
+    settle_at: Option<f64>,
+}
+
+impl GhostTrack {
+    fn x_at(&self, elapsed: f64) -> f32 {
+        if self.duration_secs <= 0.0 {
+            return self.to_x;
+        }
+        let t = ((elapsed - self.start_elapsed) / self.duration_secs).clamp(0.0, 1.0) as f32;
+        self.from_x + (self.to_x - self.from_x) * t
+    }
+}
+
 pub struct AppState {
     pub config: Config,
     pub color_overrides: ColorOverrides,
@@ -185,6 +229,8 @@ pub struct AppState {
     pub char_width_ratio: f32,
 
     pub caret_visible: bool,
+    pub ghost_cursor_wpm: f64,
+    pub ghost_track: Option<GhostTrack>,
     pub clear_confirming: bool,
     pub toast: Option<ToastState>,
     pub timers: TimerDeadlines,
@@ -291,6 +337,8 @@ impl AppState {
             active_family,
             char_width_ratio,
             caret_visible: true,
+            ghost_cursor_wpm: 0.0,
+            ghost_track: None,
             clear_confirming: false,
             toast: startup_toast,
             timers: TimerDeadlines::default(),
@@ -306,6 +354,7 @@ impl AppState {
             fonts_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             waker: None,
         };
+        state.refresh_ghost_cursor();
         state.refresh_layout();
         state
     }
@@ -318,6 +367,237 @@ impl AppState {
         views::typing_arena_width(self.window_w, self.config.test_width)
     }
 
+    pub fn refresh_ghost_cursor(&mut self) {
+        let limit = if self.config.mode == TestMode::Words {
+            self.config.word_limit
+        } else {
+            self.config.time_limit
+        };
+        self.ghost_cursor_wpm = self.stats.ghost_cursor_wpm(
+            self.config.ghost_cursor,
+            self.config.ghost_cursor_speed,
+            self.config.mode.as_str(),
+            limit,
+            &self.config.language,
+            self.config.punctuation,
+            self.config.numbers,
+        );
+        self.ghost_track = None;
+    }
+
+    fn ghost_anchor_at(
+        &self,
+        target_chars: f64,
+        effective_margin: f32,
+        char_w: f32,
+    ) -> Option<GhostAnchor> {
+        let cache = &self.layout_cache;
+        let line_pitch = cache.line_pitch;
+        let cur_idx = self.engine.current_word_index;
+        let correction = self.engine.ghost_correction_chars();
+        let mut remaining = target_chars.max(0.0);
+
+        for (l_idx, line) in cache.lines.iter().enumerate() {
+            let is_last_line = l_idx + 1 == cache.lines.len();
+            let lx = cache.line_x(line, self.config.text_align, effective_margin);
+            let ly = l_idx as f32 * line_pitch;
+            let space_add = cache.justify_space_add(line, l_idx, self.config.text_align);
+
+            let mut line_chars = 0.0_f64;
+            let mut line_rendered_w = 0.0_f32;
+            let word_count = line.end_word - line.start_word + 1;
+            for (rel_idx, w) in self.engine.words[line.start_word..=line.end_word]
+                .iter()
+                .enumerate()
+            {
+                let w_idx = line.start_word + rel_idx;
+                let base_len = w.text_char_count();
+                let rendered_len = if w_idx < cur_idx {
+                    base_len.max(w.typed_char_count())
+                } else {
+                    base_len
+                };
+                let is_last_word_in_line = rel_idx + 1 == word_count;
+                let trailing_space = if is_last_line && is_last_word_in_line {
+                    0.0
+                } else {
+                    1.0
+                };
+                line_chars += base_len as f64 + trailing_space;
+                line_rendered_w += rendered_len as f32 * char_w;
+                if !is_last_word_in_line {
+                    line_rendered_w += char_w + space_add;
+                }
+            }
+
+            if remaining < line_chars || is_last_line {
+                let clamped = remaining.min(line_chars);
+                let x_end = lx + line_rendered_w;
+                let at_or_past_end = is_last_line && remaining >= line_chars;
+
+                // Compute exact X on this line at `clamped` target characters.
+                let mut walk = clamped;
+                let mut char_offset = 0usize;
+                let mut x_now = x_end;
+                for (rel_idx, w) in self.engine.words[line.start_word..=line.end_word]
+                    .iter()
+                    .enumerate()
+                {
+                    let w_idx = line.start_word + rel_idx;
+                    let base_len = w.text_char_count();
+                    let rendered_len = if w_idx < cur_idx {
+                        base_len.max(w.typed_char_count())
+                    } else {
+                        base_len
+                    };
+                    let step = (base_len + 1) as f64;
+                    let extra_x = rel_idx as f32 * space_add;
+                    if walk < step {
+                        let frac = walk.min(base_len as f64) as f32;
+                        x_now = lx + (char_offset as f32 + frac) * char_w + extra_x;
+                        break;
+                    }
+                    walk -= step;
+                    char_offset += rendered_len + 1;
+                }
+
+                let key = GhostKey {
+                    line_idx: l_idx,
+                    line_x: (lx * 10.0).round() as i32,
+                    line_end_x: (x_end * 10.0).round() as i32,
+                    line_y: (ly * 10.0).round() as i32,
+                    correction,
+                };
+                return Some(GhostAnchor {
+                    line_idx: l_idx,
+                    x: if at_or_past_end { x_end } else { x_now },
+                    x_end,
+                    ly,
+                    rem_chars: (line_chars - clamped).max(0.0),
+                    at_or_past_end,
+                    key,
+                });
+            }
+            remaining -= line_chars;
+        }
+        None
+    }
+
+    pub fn sync_ghost_track(&mut self) {
+        if self.config.ghost_cursor == GhostCursorMode::Off
+            || self.ghost_cursor_wpm <= 0.0
+            || self.engine.state != EngineState::Running
+            || self.layout_cache.lines.is_empty()
+        {
+            self.ghost_track = None;
+            return;
+        }
+        let arena_w = self.arena_width();
+        let remaining_space = arena_w - self.layout_cache.max_line_w;
+        let effective_margin = if remaining_space > 0.0 && self.layout_cache.max_line_w > 0.0 {
+            (remaining_space / 2.0).floor().max(4.0)
+        } else {
+            4.0
+        };
+        let char_w = self
+            .layout_cache
+            .char_width
+            .max(self.config.effective_font_size() as f32 * self.char_width_ratio);
+        let elapsed = self.engine.elapsed_seconds();
+        let chars_per_sec = self.ghost_cursor_wpm / 12.0;
+        let correction = self.engine.ghost_correction_chars();
+        let target_chars = (elapsed * chars_per_sec).max(0.0) + correction as f64;
+        let Some(anchor) = self.ghost_anchor_at(target_chars, effective_margin, char_w) else {
+            self.ghost_track = None;
+            return;
+        };
+        let rem_secs = if anchor.at_or_past_end {
+            0.0
+        } else {
+            (anchor.rem_chars / chars_per_sec).max(0.0)
+        };
+
+        if let Some(existing) = self.ghost_track.as_mut() {
+            let keep = existing.key == anchor.key
+                && match existing.settle_at {
+                    Some(t) => elapsed < t,
+                    None => true,
+                };
+            if keep {
+                existing.next_wrap_secs = match existing.settle_at {
+                    Some(t) => (t - elapsed).max(0.02),
+                    None => rem_secs,
+                };
+                return;
+            }
+        }
+
+        let old = self.ghost_track.take();
+        let spc = 1.0 / chars_per_sec;
+        let mut transition: Option<(f32, f32)> = None;
+        if let Some(old_track) = old.as_ref()
+            && old_track.line_idx == anchor.line_idx
+            && old_track.key.correction != anchor.key.correction
+            && let Some(next_anchor) =
+                self.ghost_anchor_at(target_chars + 1.0, effective_margin, char_w)
+            && next_anchor.line_idx == anchor.line_idx
+        {
+            transition = Some((old_track.x_at(elapsed), next_anchor.x));
+        }
+
+        if let Some((from_x, to_x)) = transition {
+            self.ghost_track = Some(GhostTrack {
+                line_idx: anchor.line_idx,
+                key: anchor.key,
+                next_wrap_secs: spc,
+                tween: rune::Tween::linear(
+                    [from_x, anchor.ly],
+                    [to_x, anchor.ly],
+                    Duration::from_secs_f64(spc),
+                ),
+                from_x,
+                to_x,
+                start_elapsed: elapsed,
+                duration_secs: spc,
+                settle_at: Some(elapsed + spc),
+            });
+            return;
+        }
+
+        let dur = if anchor.at_or_past_end {
+            Duration::ZERO
+        } else {
+            Duration::from_secs_f64(rem_secs)
+        };
+        let start_x = if dur.is_zero() {
+            anchor.x_end
+        } else {
+            anchor.x
+        };
+        self.ghost_track = Some(GhostTrack {
+            line_idx: anchor.line_idx,
+            key: anchor.key,
+            next_wrap_secs: rem_secs,
+            tween: rune::Tween::linear([start_x, anchor.ly], [anchor.x_end, anchor.ly], dur),
+            from_x: start_x,
+            to_x: anchor.x_end,
+            start_elapsed: elapsed,
+            duration_secs: dur.as_secs_f64(),
+            settle_at: None,
+        });
+    }
+
+    fn next_running_delay(&self) -> Duration {
+        let base = self.engine.next_timer_delay();
+        if let Some(track) = &self.ghost_track
+            && track.next_wrap_secs > 0.0
+        {
+            base.min(Duration::from_secs_f64(track.next_wrap_secs.max(0.02)))
+        } else {
+            base
+        }
+    }
+
     pub fn refresh_layout(&mut self) {
         let arena_w = self.arena_width();
         let font_size = self.config.effective_font_size();
@@ -328,6 +608,7 @@ impl AppState {
             self.config.text_align,
             self.char_width_ratio,
         );
+        self.sync_ghost_track();
     }
 
     fn save_config(&mut self) {
@@ -507,7 +788,7 @@ impl AppState {
                 self.caret_visible = true;
                 self.timers.next_blink_at = None;
                 self.timers.fail_restart_at = None;
-                let delay = self.engine.next_timer_delay();
+                let delay = self.next_running_delay();
                 let due = now + delay.as_secs_f64();
                 self.timers.next_tick_at = Some(due);
                 tx.wake_after(delay);
@@ -557,6 +838,7 @@ impl AppState {
         match self.engine.state {
             EngineState::Idle => {
                 self.caret_visible = true;
+                self.ghost_track = None;
                 self.timers.block_glyph_ready_at = None;
                 self.timers.fail_restart_at = None;
                 self.timers.next_blink_at = Some(tx.clock() + 0.53);
@@ -564,11 +846,13 @@ impl AppState {
             }
             EngineState::Running => {
                 self.caret_visible = true;
+                self.sync_ghost_track();
                 self.timers.next_blink_at = None;
                 self.timers.fail_restart_at = None;
             }
             EngineState::Failed => {
                 self.caret_visible = false;
+                self.ghost_track = None;
                 self.timers.block_glyph_ready_at = None;
                 self.timers.next_blink_at = None;
                 self.timers.next_tick_at = None;
@@ -576,6 +860,7 @@ impl AppState {
             }
             EngineState::Completed => {
                 self.caret_visible = false;
+                self.ghost_track = None;
                 self.timers.block_glyph_ready_at = None;
                 self.timers.next_blink_at = None;
                 self.timers.next_tick_at = None;
@@ -604,6 +889,7 @@ impl AppState {
                 }
             }
         }
+        self.refresh_ghost_cursor();
         self.hover.result_action = None;
         self.hover.chart = None;
         self.page = Page::Results;
@@ -664,6 +950,7 @@ impl AppState {
     }
 
     fn apply_config_reset(&mut self, tx: &mut Tx) {
+        self.refresh_ghost_cursor();
         if self.page == Page::Settings {
             let limit = if self.config.mode == TestMode::Words {
                 self.config.word_limit
@@ -874,6 +1161,7 @@ impl AppState {
             self.timers.clear_reset_at = None;
             match self.stats.clear_history() {
                 Ok(()) => {
+                    self.refresh_ghost_cursor();
                     if let Some(err) = self.refresh_stats_snapshot() {
                         self.set_toast(err, ToastKind::Error, tx);
                     } else {
@@ -1038,6 +1326,23 @@ impl AppState {
 
     pub fn set_caret_style(&mut self, style: CaretStyle) {
         self.config.caret_style = style;
+        self.save_config();
+    }
+
+    pub fn set_ghost_cursor(&mut self, mode: GhostCursorMode) {
+        self.config.ghost_cursor = mode;
+        self.refresh_ghost_cursor();
+        self.save_config();
+    }
+
+    pub fn set_ghost_cursor_speed(&mut self, speed: u32) {
+        self.config.ghost_cursor_speed = speed.clamp(10, 300);
+        self.refresh_ghost_cursor();
+        self.save_config();
+    }
+
+    pub fn set_ghost_cursor_style(&mut self, style: CaretStyle) {
+        self.config.ghost_cursor_style = style;
         self.save_config();
     }
 
@@ -1347,7 +1652,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                 return true;
             }
             s.refresh_layout();
-            let delay = s.engine.next_timer_delay();
+            let delay = s.next_running_delay();
             s.timers.next_tick_at = Some(now + delay.as_secs_f64());
             tx.wake_after(delay);
             changed = true;

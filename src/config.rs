@@ -12,6 +12,8 @@ pub const PRESET_FONT_SIZES: [u32; 5] = [26, 30, 36, 42, 52];
 pub const PRESET_UI_SCALES: [u32; 5] = [0, 100, 110, 125, 150];
 pub const PRESET_MIN_ACCURACIES: [u32; 4] = [0, 90, 95, 98];
 pub const PRESET_MIN_SPEEDS: [u32; 6] = [0, 40, 60, 80, 100, 120];
+pub const PRESET_GHOST_CURSOR_SPEEDS: [u32; 8] = [40, 60, 80, 100, 120, 140, 160, 180];
+pub const DEFAULT_GHOST_CURSOR_SPEED: u32 = 80;
 
 fn next_nonzero_preset(presets: &[u32], current: u32) -> u32 {
     let active: Vec<u32> = presets.iter().copied().filter(|&v| v > 0).collect();
@@ -54,6 +56,81 @@ impl CaretStyle {
             "block" => Self::Block,
             "underline" => Self::Underline,
             _ => Self::Line,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GhostCursorMode {
+    Off,
+    Pb,
+    Average,
+    Daily,
+    Last,
+    Custom,
+}
+
+impl GhostCursorMode {
+    pub const ALL: [Self; 6] = [
+        Self::Off,
+        Self::Pb,
+        Self::Average,
+        Self::Daily,
+        Self::Last,
+        Self::Custom,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Pb => "pb",
+            Self::Average => "average",
+            Self::Daily => "daily",
+            Self::Last => "last",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Pb => "Personal best",
+            Self::Average => "Average (last 10)",
+            Self::Daily => "Daily best",
+            Self::Last => "Last test",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Pb => "pb",
+            Self::Average => "avg",
+            Self::Daily => "daily",
+            Self::Last => "last",
+            Self::Custom => "ghost",
+        }
+    }
+
+    pub fn next_active(self) -> Self {
+        match self {
+            Self::Pb => Self::Average,
+            Self::Average => Self::Daily,
+            Self::Daily => Self::Last,
+            Self::Last => Self::Custom,
+            Self::Custom | Self::Off => Self::Pb,
+        }
+    }
+
+    fn from_str(s: &str) -> Self {
+        match s {
+            "pb" => Self::Pb,
+            "average" => Self::Average,
+            "daily" => Self::Daily,
+            "last" => Self::Last,
+            "custom" => Self::Custom,
+            _ => Self::Off,
         }
     }
 }
@@ -134,6 +211,9 @@ pub struct Config {
     pub min_speed: u32,
     pub smooth_caret: bool,
     pub caret_style: CaretStyle,
+    pub ghost_cursor: GhostCursorMode,
+    pub ghost_cursor_speed: u32,
+    pub ghost_cursor_style: CaretStyle,
     pub font_size: u32,
     pub font_family: String,
     pub ui_scale: u32,
@@ -189,6 +269,9 @@ impl Config {
             min_speed: 0,
             smooth_caret: true,
             caret_style: CaretStyle::Line,
+            ghost_cursor: GhostCursorMode::Off,
+            ghost_cursor_speed: DEFAULT_GHOST_CURSOR_SPEED,
+            ghost_cursor_style: CaretStyle::Line,
             font_size: 0,
             font_family: String::new(),
             ui_scale: 0,
@@ -315,6 +398,15 @@ impl Config {
                     }
                 }
                 ("Caret", "style") => self.caret_style = CaretStyle::from_str(val),
+                ("Caret", "ghost") => self.ghost_cursor = GhostCursorMode::from_str(val),
+                ("Caret", "ghost_speed") => {
+                    if let Ok(sp) = val.parse::<u32>()
+                        && (10..=300).contains(&sp)
+                    {
+                        self.ghost_cursor_speed = sp;
+                    }
+                }
+                ("Caret", "ghost_style") => self.ghost_cursor_style = CaretStyle::from_str(val),
                 ("Appearance", "font_size") => {
                     if let Ok(fs) = val.parse::<u32>()
                         && fs <= 72
@@ -420,7 +512,7 @@ impl Config {
             )
         })?;
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\nghost={}\nghost_speed={}\nghost_style={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -433,6 +525,9 @@ impl Config {
             self.min_speed,
             self.smooth_caret,
             self.caret_style.as_str(),
+            self.ghost_cursor.as_str(),
+            self.ghost_cursor_speed,
+            self.ghost_cursor_style.as_str(),
             self.font_size,
             self.font_family,
             self.ui_scale,
@@ -597,5 +692,22 @@ mod tests {
             .count();
         assert_eq!(leftover_tmps, 0);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ghost_cursor_config_should_parse_and_round_trip() {
+        let mut cfg = Config::with_defaults(PathBuf::from("/tmp/ghost-cursor-test.ini"));
+        cfg.parse_ini("[Caret]\nghost=average\nghost_speed=120\nghost_style=block\n");
+        assert_eq!(cfg.ghost_cursor, GhostCursorMode::Average);
+        assert_eq!(cfg.ghost_cursor_speed, 120);
+        assert_eq!(cfg.ghost_cursor_style, CaretStyle::Block);
+
+        cfg.parse_ini("[Caret]\nghost=unknown\nghost_speed=999\nghost_style=invalid\n");
+        assert_eq!(cfg.ghost_cursor, GhostCursorMode::Off);
+        // Out-of-range speed keeps previous valid value.
+        assert_eq!(cfg.ghost_cursor_speed, 120);
+        assert_eq!(cfg.ghost_cursor_style, CaretStyle::Line);
+        assert_eq!(GhostCursorMode::Pb.next_active(), GhostCursorMode::Average);
+        assert_eq!(GhostCursorMode::Custom.next_active(), GhostCursorMode::Pb);
     }
 }

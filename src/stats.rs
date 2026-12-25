@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 
+use crate::config::GhostCursorMode;
 use crate::engine::{Engine, TIME_LIMITS, WORD_LIMITS};
 
 #[derive(Clone, Debug)]
@@ -237,6 +238,85 @@ impl StatsStore {
             is_pb,
             prev_best_wpm: prev_max,
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn ghost_cursor_wpm(
+        &self,
+        ghost_mode: GhostCursorMode,
+        custom_speed: u32,
+        test_mode: &str,
+        limit: usize,
+        language: &str,
+        punctuation: bool,
+        numbers: bool,
+    ) -> f64 {
+        match ghost_mode {
+            GhostCursorMode::Off => 0.0,
+            GhostCursorMode::Custom => custom_speed as f64,
+            GhostCursorMode::Pb => {
+                let Ok(conn) = self.require_conn() else {
+                    return 0.0;
+                };
+                conn.query_row(
+                    "SELECT MAX(wpm) FROM test_results \
+                     WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
+                    params![
+                        test_mode,
+                        limit as i32,
+                        language,
+                        i32::from(punctuation),
+                        i32::from(numbers)
+                    ],
+                    |row| row.get::<_, Option<f64>>(0),
+                )
+                .ok()
+                .flatten()
+                .unwrap_or(0.0)
+            }
+            GhostCursorMode::Average => {
+                let Ok(conn) = self.require_conn() else {
+                    return 0.0;
+                };
+                let sql = format!(
+                    "SELECT AVG(wpm) FROM (SELECT wpm FROM test_results \
+                     WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 10);"
+                );
+                conn.query_row(&sql, [], |row| row.get::<_, Option<f64>>(0))
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0.0)
+            }
+            GhostCursorMode::Daily => {
+                let Ok(conn) = self.require_conn() else {
+                    return 0.0;
+                };
+                let since = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0i64, |d| d.as_secs() as i64)
+                    .saturating_sub(86_400);
+                let sql = format!(
+                    "SELECT MAX(wpm) FROM test_results \
+                     WHERE {STANDARD_RESULT_FILTER} AND timestamp >= ?1;"
+                );
+                conn.query_row(&sql, params![since], |row| row.get::<_, Option<f64>>(0))
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0.0)
+            }
+            GhostCursorMode::Last => {
+                let Ok(conn) = self.require_conn() else {
+                    return 0.0;
+                };
+                let sql = format!(
+                    "SELECT wpm FROM test_results \
+                     WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 1;"
+                );
+                conn.query_row(&sql, [], |row| row.get::<_, f64>(0))
+                    .ok()
+                    .unwrap_or(0.0)
+            }
+        }
     }
 
     pub fn snapshot_for(
@@ -1132,5 +1212,107 @@ mod tests {
         let _ = fs::remove_file(&path);
         assert!(store.export_csv_to(&path).is_err());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn ghost_cursor_wpm_should_resolve_all_modes() {
+        let store = StatsStore::open_memory();
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Off,
+                90,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            0.0
+        );
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Custom,
+                95,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            95.0
+        );
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Pb,
+                95,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            0.0
+        );
+
+        let now_sec = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let conn = store.conn.as_ref().unwrap();
+        conn.execute(
+            "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+             VALUES (?1, 'words', 25, 'english_200', 110.0, 112.0, 99.0, 90.0, 12.0, 120, 0, 0, 0, 0, 0),
+                    (?2, 'words', 25, 'english_200', 90.0, 92.0, 98.0, 88.0, 14.0, 120, 1, 0, 0, 0, 0),
+                    (?3, 'time', 30, 'english_200', 80.0, 82.0, 97.0, 85.0, 30.0, 200, 2, 0, 0, 0, 0);",
+            params![now_sec - 2 * 86_400, now_sec - 600, now_sec - 60],
+        )
+        .unwrap();
+
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Pb,
+                0,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            110.0
+        );
+        let avg = store.ghost_cursor_wpm(
+            GhostCursorMode::Average,
+            0,
+            "words",
+            25,
+            "english_200",
+            false,
+            false,
+        );
+        assert!((avg - (280.0 / 3.0)).abs() < 1e-6);
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Daily,
+                0,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            90.0
+        );
+        assert_eq!(
+            store.ghost_cursor_wpm(
+                GhostCursorMode::Last,
+                0,
+                "words",
+                25,
+                "english_200",
+                false,
+                false
+            ),
+            80.0
+        );
     }
 }

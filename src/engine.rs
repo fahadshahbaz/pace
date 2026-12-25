@@ -136,6 +136,8 @@ pub struct WordItem {
     pub had_error: bool,
     text_chars: usize,
     typed_chars: usize,
+    /// True when this word was committed wrong and its penalty is still applied to the ghost.
+    ghost_penalized: bool,
 }
 
 impl WordItem {
@@ -148,6 +150,7 @@ impl WordItem {
             had_error: false,
             text_chars,
             typed_chars: 0,
+            ghost_penalized: false,
         }
     }
 
@@ -283,6 +286,9 @@ pub struct Engine {
     /// Monotonically incremented whenever line wrapping must be recomputed.
     pub layout_version: u64,
 
+    /// Extra target characters the ghost cursor skips ahead by for wrong committed words.
+    ghost_correction: usize,
+
     dictionary: &'static [&'static str],
     rng: Rng,
     keystroke_intervals: Vec<f64>,
@@ -331,6 +337,7 @@ impl Engine {
             numbers_enabled: false,
             text_version: 0,
             layout_version: 0,
+            ghost_correction: 0,
             dictionary,
             rng: Rng::from_entropy(),
             keystroke_intervals: Vec::with_capacity(256),
@@ -410,6 +417,7 @@ impl Engine {
         self.chars_in_current_second = 0;
         self.last_sampled_second = 0;
         self.errors_in_current_second = 0;
+        self.ghost_correction = 0;
     }
 
     fn generate_number_token(&mut self) -> String {
@@ -613,6 +621,7 @@ impl Engine {
             w.clear_typed();
             w.completed = false;
             w.had_error = false;
+            w.ghost_penalized = false;
         }
         self.layout_version += 1;
         self.text_version += 1;
@@ -865,8 +874,41 @@ impl Engine {
         false
     }
 
+    /// Number of target characters a wrong committed word costs in net WPM:
+    /// its letters plus its separator space, matching `correct_word_chars`.
+    fn word_target_span(&self, word_index: usize) -> usize {
+        let Some(word) = self.words.get(word_index) else {
+            return 0;
+        };
+        let is_last = word_index == self.words.len().saturating_sub(1)
+            || (self.mode == TestMode::Words && word_index + 1 == self.mode_limit);
+        let space = usize::from(!(is_last && self.mode == TestMode::Words));
+        word.text_char_count() + space
+    }
+
+    /// Extra target characters the ghost cursor should be ahead after wrong committed words.
+    pub fn ghost_correction_chars(&self) -> usize {
+        self.ghost_correction
+    }
+
     fn commit_word_and_advance(&mut self, now: Instant) -> bool {
-        if let Some(cur) = self.words.get_mut(self.current_word_index) {
+        let idx = self.current_word_index;
+        let span = self.word_target_span(idx);
+        let perfect = self.words.get(idx).is_some_and(WordItem::is_perfect);
+        if perfect {
+            if self.words.get(idx).is_some_and(|w| w.ghost_penalized) {
+                if let Some(word) = self.words.get_mut(idx) {
+                    word.ghost_penalized = false;
+                }
+                self.ghost_correction = self.ghost_correction.saturating_sub(span);
+            }
+        } else if self.words.get(idx).is_some_and(|w| !w.ghost_penalized) {
+            if let Some(word) = self.words.get_mut(idx) {
+                word.ghost_penalized = true;
+            }
+            self.ghost_correction = self.ghost_correction.saturating_add(span);
+        }
+        if let Some(cur) = self.words.get_mut(idx) {
             cur.completed = true;
         }
         self.current_word_index += 1;
@@ -1355,6 +1397,64 @@ mod tests {
         engine.handle_backspace(false);
         assert_eq!(engine.current_word_index, 0);
         assert!(!engine.words[0].completed);
+    }
+
+    #[test]
+    fn ghost_correction_should_penalize_wrong_words_and_release_on_fix() {
+        let mut engine = Engine::with_seed("english_200", 5);
+        engine.reset(TestMode::Words, 5);
+        let word0 = engine.words[0].text.to_string();
+
+        // Correct word adds no correction.
+        for c in word0.chars() {
+            engine.handle_key(c);
+        }
+        engine.handle_key(' ');
+        assert_eq!(engine.ghost_correction_chars(), 0);
+
+        // Wrong word adds its target span once.
+        let span1 = engine.word_target_span(1);
+        let wrong1 = {
+            let w = engine.words[1].text.to_string();
+            if w.starts_with('z') { 'q' } else { 'z' }
+        };
+        engine.handle_key(wrong1);
+        engine.handle_key(' ');
+        assert_eq!(engine.ghost_correction_chars(), span1);
+
+        // Re-committing the same wrong word does not double the penalty.
+        engine.handle_backspace(false);
+        assert_eq!(engine.current_word_index, 1);
+        assert_eq!(engine.ghost_correction_chars(), span1);
+        engine.handle_key(' ');
+        assert_eq!(engine.ghost_correction_chars(), span1);
+
+        // Fixing the word releases the penalty.
+        engine.handle_backspace(false);
+        engine.handle_backspace(true);
+        let word1 = engine.words[1].text.to_string();
+        for c in word1.chars() {
+            engine.handle_key(c);
+        }
+        engine.handle_key(' ');
+        assert_eq!(engine.current_word_index, 2);
+        assert_eq!(engine.ghost_correction_chars(), 0);
+    }
+
+    #[test]
+    fn ghost_correction_should_reset_with_repeat_and_reset() {
+        let mut engine = Engine::with_seed("english_200", 5);
+        engine.reset(TestMode::Words, 5);
+        engine.handle_key('z');
+        engine.handle_key(' ');
+        assert!(engine.ghost_correction_chars() > 0);
+        engine.repeat();
+        assert_eq!(engine.ghost_correction_chars(), 0);
+        engine.handle_key('z');
+        engine.handle_key(' ');
+        assert!(engine.ghost_correction_chars() > 0);
+        engine.reset(TestMode::Words, 5);
+        assert_eq!(engine.ghost_correction_chars(), 0);
     }
 
     #[test]
