@@ -68,6 +68,9 @@ jobs:
   security-audit:
     name: Cargo security audit
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      checks: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
