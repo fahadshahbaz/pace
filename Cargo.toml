@@ -23,7 +23,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd3
     "text-full",
     "uber-shaders",
 ] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 libc = "0.2"
 cpal = "0.18"
 
