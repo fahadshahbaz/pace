@@ -538,6 +538,129 @@ pub fn file_stamp(path: &Path) -> Option<FileStamp> {
     })
 }
 
+/// Watches `colors.ini`'s parent directory via `inotify` on Linux so theme overrides
+/// reload immediately with zero idle polling wakeups. Returns `false` if unsupported
+/// or if the directory does not exist yet (caller falls back to periodic polling).
+#[cfg(target_os = "linux")]
+pub fn spawn_colors_watcher(
+    path: std::path::PathBuf,
+    dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    waker: rune::Waker,
+) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::sync::atomic::Ordering;
+
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            if self.0 >= 0 {
+                // SAFETY: `self.0` is an owned file descriptor created by `inotify_init1`.
+                unsafe {
+                    libc::close(self.0);
+                }
+            }
+        }
+    }
+
+    let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return false;
+    };
+    let Some(target_name) = path.file_name().map(|n| n.as_bytes().to_vec()) else {
+        return false;
+    };
+    let Ok(c_parent) = CString::new(parent.as_os_str().as_bytes()) else {
+        return false;
+    };
+
+    // SAFETY: `IN_CLOEXEC` is a valid flag with no pointer arguments.
+    let raw_fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+    if raw_fd < 0 {
+        return false;
+    }
+    let fd = FdGuard(raw_fd);
+    let mask = libc::IN_CLOSE_WRITE
+        | libc::IN_MOVED_TO
+        | libc::IN_CREATE
+        | libc::IN_DELETE
+        | libc::IN_MOVED_FROM
+        | libc::IN_MODIFY
+        | libc::IN_ATTRIB
+        | libc::IN_DELETE_SELF
+        | libc::IN_MOVE_SELF;
+    // SAFETY: `fd.0` is a live inotify descriptor and `c_parent` is NUL-terminated.
+    let wd = unsafe { libc::inotify_add_watch(fd.0, c_parent.as_ptr(), mask) };
+    if wd < 0 {
+        return false;
+    }
+
+    let spawned = std::thread::Builder::new()
+        .name("pace-colors-watch".to_owned())
+        .spawn(move || {
+            let mut buf = [0u8; 4096];
+            let header_size = std::mem::size_of::<libc::inotify_event>();
+            loop {
+                // SAFETY: `fd.0` is valid and `buf` is writable storage of `buf.len()` bytes.
+                let n =
+                    unsafe { libc::read(fd.0, buf.as_mut_ptr().cast::<libc::c_void>(), buf.len()) };
+                if n < 0 {
+                    let err = std::io::Error::last_os_error();
+                    if err.kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    break;
+                }
+                if n == 0 {
+                    break;
+                }
+                let total = n as usize;
+                let mut offset = 0usize;
+                let mut hit = false;
+                while offset + header_size <= total {
+                    // SAFETY: `offset + header_size <= total`, unaligned read avoids alignment assumptions.
+                    let ev = unsafe {
+                        std::ptr::read_unaligned(
+                            buf.as_ptr().add(offset).cast::<libc::inotify_event>(),
+                        )
+                    };
+                    let name_len = ev.len as usize;
+                    let next = match offset
+                        .checked_add(header_size)
+                        .and_then(|v| v.checked_add(name_len))
+                    {
+                        Some(v) if v <= total => v,
+                        _ => break,
+                    };
+                    if name_len == 0 {
+                        hit = true;
+                    } else {
+                        let name_bytes =
+                            &buf[offset + header_size..offset + header_size + name_len];
+                        let trimmed = name_bytes.split(|&b| b == 0).next().unwrap_or(&[]);
+                        if trimmed == target_name.as_slice() {
+                            hit = true;
+                        }
+                    }
+                    offset = next;
+                }
+                if hit {
+                    dirty.store(true, Ordering::Release);
+                    waker();
+                }
+            }
+        });
+    spawned.is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn spawn_colors_watcher(
+    _path: std::path::PathBuf,
+    _dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    _waker: rune::Waker,
+) -> bool {
+    false
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ColorOverrides {
     pub bg: Option<u32>,

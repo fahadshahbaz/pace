@@ -224,6 +224,8 @@ pub struct AppState {
     pub config: Config,
     pub color_overrides: ColorOverrides,
     pub colors_stamp: Option<theme::FileStamp>,
+    pub colors_dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub colors_watching: bool,
     pub custom_theme: Option<Theme>,
     pub use_custom_theme: bool,
     pub active_theme: Theme,
@@ -340,6 +342,8 @@ impl AppState {
             config,
             color_overrides,
             colors_stamp,
+            colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            colors_watching: false,
             custom_theme,
             use_custom_theme,
             active_theme,
@@ -1615,6 +1619,13 @@ fn is_headless_invocation() -> bool {
 fn setup(s: &mut AppState, waker: rune::Waker) {
     s.waker = Some(waker.clone());
     s.sound.set_waker(waker.clone());
+    if !is_headless_invocation() {
+        s.colors_watching = theme::spawn_colors_watcher(
+            s.config.colors_path(),
+            std::sync::Arc::clone(&s.colors_dirty),
+            waker.clone(),
+        );
+    }
     fonts::spawn_list_system_mono_fonts(std::sync::Arc::clone(&s.fonts_slot), Some(waker));
     if s.config.check_updates && !is_headless_invocation() {
         s.check_updates_now();
@@ -1737,7 +1748,14 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         s.save_config();
     }
 
-    if !is_headless_invocation() {
+    if s.colors_dirty
+        .swap(false, std::sync::atomic::Ordering::AcqRel)
+        && s.reload_colors_if_changed()
+    {
+        changed = true;
+    }
+
+    if !is_headless_invocation() && !s.colors_watching {
         if let Some(due) = s.timers.next_colors_check_at {
             if now >= due {
                 let next = now + COLORS_RELOAD_INTERVAL_SECS;
@@ -1872,6 +1890,15 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             } else {
                 s.close_settings(tx);
             }
+            return true;
+        }
+        if !ev.mods.ctrl
+            && !s.settings_ui.query.focused
+            && matches!(&ev.key, Key::Text(t) if t == "/")
+        {
+            s.close_settings_dropdown();
+            tx.focus("settings-query", false);
+            tx.instant();
             return true;
         }
         return false;
@@ -2280,6 +2307,8 @@ mod tests {
             config: cfg,
             color_overrides: ColorOverrides::default(),
             colors_stamp: None,
+            colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            colors_watching: false,
             custom_theme: None,
             use_custom_theme: false,
             active_theme: base,
@@ -2356,6 +2385,8 @@ mod tests {
             config: cfg,
             color_overrides: ColorOverrides::default(),
             colors_stamp: None,
+            colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            colors_watching: false,
             custom_theme: None,
             use_custom_theme: false,
             active_theme: theme,
