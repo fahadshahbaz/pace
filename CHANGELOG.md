@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Added Ghost cursor pacing with personal best, last 10 average, daily best, last test, and custom WPM targets, style options, idle badge cycling, Settings controls, and Command Palette commands.
+- Matched Monkeytype-style pacing correction: committing a wrong word pushes the ghost cursor ahead, and fixing and resubmitting it removes the penalty.
+- Added 4 new themes (19 total): Lumon (dark) plus Paper, Serika Light, and Catppuccin Latte (first light themes).
+- Added adaptive `ink_overlay` hairlines and hover fills so Stats and Typing views stay crisp on light themes.
+- Indexed all themes in the Command Palette with `dark` and `light` search keywords (including custom `colors.ini` overrides) and raised the palette result cap to 20.
+- Fixed the Command Palette list clipping the 9th row by sizing the scroll container to 8 exact rows.
+- Dropped unused `headless` and `png` Rune features from lean release builds (removing `rune-codecs`).
+- Streamlined the README Features and Keyboard-First Workflow sections.
+
 ## 0.3.0
 
 - Added optional custom color palette overrides via `~/.config/pace/colors.ini` for wallpaper theming tools and personal palettes.
