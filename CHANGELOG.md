@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- Added live reload for `~/.config/pace/colors.ini` so palette changes apply automatically while Pace is open without restarting.
+- Added Blind mode to hide error colors, underlines, and overflow highlights while typing (results still grade accurately).
+- Added Confidence mode (`Off`, `On`, `Max`) to prevent backspacing into previous words or disable backspace completely while typing.
+- Added `Ctrl+Click` on active mode badges to turn them off directly while keeping normal click cycling intact.
+- Fixed the ghost cursor jumping across line wraps and mismatched arena width when UI scale is zoomed, and reused `LayoutCache` across scaled frames.
+- Improved startup performance by caching monospace character width ratios in `$XDG_CACHE_HOME/pace/font-ratio.cache` and seeking only needed font tables.
+- Removed unused no-op `wayland-csd-frame` and `wayland-csd-title` Rune features from `Cargo.toml`.
+
 ## 0.4.0
 
 - Added Ghost cursor pacing with personal best, last 10 average, daily best, last test, and custom WPM targets, style options, idle badge cycling, Settings controls, and Command Palette commands.
