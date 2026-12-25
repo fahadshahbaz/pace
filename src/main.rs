@@ -740,13 +740,15 @@ impl AppState {
         self.save_config();
     }
 
-    pub fn open_changelog(&mut self, _tx: &mut Tx) {
+    pub fn open_changelog(&mut self, tx: &mut Tx) {
         self.changelog_open = true;
+        tx.animated();
     }
 
     pub fn close_changelog(&mut self, tx: &mut Tx) {
         self.changelog_open = false;
         self.sync_timers(tx.clock(), tx);
+        tx.animated();
     }
 
     pub fn set_check_updates(&mut self, check: bool) {

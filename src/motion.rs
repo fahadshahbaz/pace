@@ -24,7 +24,7 @@ pub const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 pub const DROPDOWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.16, 0.0), Spring::new(0.10, 0.0));
 pub const MODAL_SPRINGS: SpringPair =
-    SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.15, 0.0));
+    SpringPair::new(Spring::new(0.20, 0.0), Spring::new(0.13, 0.0));
 /// Sonner-inspired toast motion: calm rise from below, slightly faster exit, zero bounce.
 pub const TOAST_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.22, 0.0));

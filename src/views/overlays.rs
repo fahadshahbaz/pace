@@ -61,8 +61,11 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
             color: Color::BLACK.alpha(if theme.is_dark() { 0.28 } else { 0.10 }),
             ..Shadow::default()
         })
-        .animated_changes()
-        .transition(Transition::scale(0.94).springs(MODAL_SPRINGS))
+        .transition(
+            Transition::scale(0.96)
+                .combined(Transition::opacity())
+                .springs(MODAL_SPRINGS),
+        )
         .child(
             row()
                 .w_full()
@@ -90,7 +93,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                                 ),
                         ),
                 )
-                .child(
+                .child(tactile(
                     el().key("changelog-close")
                         .size(26.0, 26.0)
                         .radius(13.0)
@@ -108,7 +111,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                                 .group_color(theme.text),
                         )
                         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
-                ),
+                )),
         )
         .child(list)
         .child(
@@ -168,8 +171,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
     el().key("changelog-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
-        .fill(Color::BLACK.alpha(0.50))
-        .animated_changes()
+        .fill(Color::BLACK.alpha(if theme.is_dark() { 0.42 } else { 0.24 }))
         .transition(Transition::opacity().springs(MODAL_SPRINGS))
         .child(card)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
