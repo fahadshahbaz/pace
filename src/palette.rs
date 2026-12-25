@@ -1054,7 +1054,11 @@ pub fn palette_view(s: &AppState) -> El {
         .w(540.0)
         .radius(10.0)
         .fill(t.surface)
-        .shadow(20.0, 45.0, Color::BLACK.alpha(0.55))
+        .shadow(
+            10.0,
+            24.0,
+            Color::BLACK.alpha(if t.is_dark() { 0.30 } else { 0.12 }),
+        )
         .transition(Transition::none())
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)

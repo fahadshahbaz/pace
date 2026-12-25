@@ -56,9 +56,9 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
         .fill(theme.card_bg)
         .box_shadow(modal_ring(theme.border))
         .box_shadow(Shadow {
-            y: 14.0,
-            blur: 36.0,
-            color: Color::BLACK.alpha(0.45),
+            y: 8.0,
+            blur: 24.0,
+            color: Color::BLACK.alpha(if theme.is_dark() { 0.28 } else { 0.10 }),
             ..Shadow::default()
         })
         .animated_changes()

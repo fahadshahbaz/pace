@@ -608,8 +608,8 @@ pub(super) fn build_dropdown_menu(
         .radius(8.0)
         .fill(sp.layer2)
         .box_shadow(Shadow {
-            y: 10.0,
-            blur: 28.0,
+            y: 4.0,
+            blur: 12.0,
             color: sp.drop_shadow,
             ..Shadow::default()
         })

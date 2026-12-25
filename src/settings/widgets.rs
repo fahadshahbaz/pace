@@ -60,7 +60,7 @@ pub(super) fn settings_pal(theme: &Theme, font: Family, transparent_bg: bool) ->
         border_base: ink_ref.alpha(if dark { 0.07 } else { 0.085 }),
         border_strong: ink_ref.alpha(if dark { 0.34 } else { 0.28 }),
         menu_ring: ink_ref.alpha(if dark { 0.12 } else { 0.14 }),
-        drop_shadow: Color::BLACK.alpha(if dark { 0.48 } else { 0.16 }),
+        drop_shadow: Color::BLACK.alpha(if dark { 0.24 } else { 0.08 }),
         ink: theme.text,
         muted: theme.text_subtle,
         accent: theme.accent,
