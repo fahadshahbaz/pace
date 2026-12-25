@@ -169,8 +169,8 @@ fn make_theme(
     }
 }
 
-pub fn themes() -> &'static [Theme; 15] {
-    static CACHE: OnceLock<[Theme; 15]> = OnceLock::new();
+pub fn themes() -> &'static [Theme; 16] {
+    static CACHE: OnceLock<[Theme; 16]> = OnceLock::new();
     CACHE.get_or_init(|| {
         [
             make_theme(
@@ -412,6 +412,22 @@ pub fn themes() -> &'static [Theme; 15] {
                 0x79a617,
                 0xe05a5a,
                 0xc44b4b,
+            ),
+            make_theme(
+                "lumon",
+                "Lumon",
+                "Sterile Severance-inspired MDR navy with fluorescent cyan",
+                0x1b2d40,
+                0x22384f,
+                0x2b445e,
+                0x6fb8e3,
+                0.20,
+                0xd6e2ee,
+                0x63829e,
+                0x86a9c6,
+                0x6fb8e3,
+                0xf07c86,
+                0xe06370,
             ),
         ]
     })
