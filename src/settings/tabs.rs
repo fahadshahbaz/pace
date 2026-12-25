@@ -1,4 +1,4 @@
-use rune::{Cursor, El, Transition, Tx, col, el, row, text};
+use rune::{Anim, Cursor, El, Transition, Tx, col, el, row, text};
 
 pub(super) use super::rows::TabViewCtx;
 use super::widgets::{
@@ -587,7 +587,9 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
         .aria_disabled(is_checking)
         .fill(ctx.sp.layer2)
         .box_shadow(ring_in(ctx.sp.border_base))
-        .transition(Transition::none());
+        .transition(Transition::none())
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT);
 
     let check_btn = if is_checking {
         let spinner = motion::spinner(
