@@ -39,8 +39,8 @@ if [ -n "${PACE_VERSION:-}" ]; then
         *) VERSION="v$VERSION" ;;
     esac
 else
-    VERSION="$(curl -fsSL --connect-timeout 5 --max-time 15 -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/$REPO/releases/latest" \
+    VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 -H "Accept: application/vnd.github+json" \
+        -- "https://api.github.com/repos/$REPO/releases/latest" \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
         | head -n 1)"
     if [ -z "$VERSION" ]; then
@@ -49,14 +49,19 @@ else
     fi
 fi
 
+if ! printf '%s\n' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+    echo "error: invalid version tag '$VERSION'" >&2
+    exit 1
+fi
+
 ASSET="pace-linux-${ARCH}.tar.gz"
 BASE_URL="https://github.com/$REPO/releases/download/$VERSION"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading Pace $VERSION ($ASSET)..."
-curl -fsSL --connect-timeout 10 --max-time 120 "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
-curl -fsSL --connect-timeout 10 --max-time 30 "$BASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 120 -o "$TMP_DIR/$ASSET" -- "$BASE_URL/$ASSET"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 -o "$TMP_DIR/SHA256SUMS" -- "$BASE_URL/SHA256SUMS"
 
 EXPECTED="$(awk -v asset="$ASSET" '
     /^[[:space:]]*(#|$)/ { next }
@@ -88,7 +93,7 @@ if [ "$EXPECTED" != "$ACTUAL" ]; then
     exit 1
 fi
 
-tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR"
+tar -xzf "$TMP_DIR/$ASSET" --no-same-owner --no-same-permissions -C "$TMP_DIR"
 
 mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
 install -m 755 "$TMP_DIR/pace" "$BIN_DIR/.pace.tmp.$$"
