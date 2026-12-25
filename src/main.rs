@@ -191,19 +191,32 @@ pub struct GhostTrack {
     pub tween: rune::Tween<[f32; 2]>,
     from_x: f32,
     to_x: f32,
+    from_y: f32,
+    to_y: f32,
     start_elapsed: f64,
     duration_secs: f64,
-    /// Set while the ghost is catching up/rewinding after a correction.
+    /// Set while the ghost is catching up/rewinding after a correction or wrapping lines.
     settle_at: Option<f64>,
 }
 
+const GHOST_WRAP_SECS: f64 = 0.115;
+
 impl GhostTrack {
-    fn x_at(&self, elapsed: f64) -> f32 {
+    fn progress(&self, elapsed: f64) -> f32 {
         if self.duration_secs <= 0.0 {
-            return self.to_x;
+            return 1.0;
         }
-        let t = ((elapsed - self.start_elapsed) / self.duration_secs).clamp(0.0, 1.0) as f32;
+        ((elapsed - self.start_elapsed) / self.duration_secs).clamp(0.0, 1.0) as f32
+    }
+
+    fn x_at(&self, elapsed: f64) -> f32 {
+        let t = self.progress(elapsed);
         self.from_x + (self.to_x - self.from_x) * t
+    }
+
+    fn y_at(&self, elapsed: f64) -> f32 {
+        let t = self.progress(elapsed);
+        self.from_y + (self.to_y - self.from_y) * t
     }
 }
 
@@ -226,6 +239,7 @@ pub struct AppState {
 
     pub layout_cache: LayoutCache,
     pub window_w: f32,
+    pub system_text_scale: std::cell::Cell<f32>,
     pub system_fonts: Vec<String>,
     pub active_family: Family,
     pub char_width_ratio: f32,
@@ -338,6 +352,7 @@ impl AppState {
             palette: PaletteState::default(),
             layout_cache: LayoutCache::default(),
             window_w,
+            system_text_scale: std::cell::Cell::new(1.0),
             system_fonts,
             active_family,
             char_width_ratio,
@@ -368,8 +383,14 @@ impl AppState {
         &self.active_theme
     }
 
+    pub fn effective_ui_scale(&self) -> f32 {
+        self.config.effective_ui_scale(self.system_text_scale.get())
+    }
+
     pub fn arena_width(&self) -> f32 {
-        views::typing_arena_width(self.window_w, self.config.test_width)
+        // Match view()'s zoomed coordinate space (window_viewport / zoom, clamped like app_view).
+        let view_w = (self.window_w / self.effective_ui_scale()).max(640.0);
+        views::typing_arena_width(view_w, self.config.test_width)
     }
 
     pub fn refresh_ghost_cursor(&mut self) {
@@ -489,6 +510,10 @@ impl AppState {
     }
 
     pub fn sync_ghost_track(&mut self) {
+        self.sync_ghost_track_at(self.engine.elapsed_seconds());
+    }
+
+    fn sync_ghost_track_at(&mut self, elapsed: f64) {
         if self.config.ghost_cursor == GhostCursorMode::Off
             || self.ghost_cursor_wpm <= 0.0
             || self.engine.state != EngineState::Running
@@ -508,7 +533,6 @@ impl AppState {
             .layout_cache
             .char_width
             .max(self.config.effective_font_size() as f32 * self.char_width_ratio);
-        let elapsed = self.engine.elapsed_seconds();
         let chars_per_sec = self.ghost_cursor_wpm / 12.0;
         let correction = self.engine.ghost_correction_chars();
         let target_chars = (elapsed * chars_per_sec).max(0.0) + correction as f64;
@@ -539,32 +563,61 @@ impl AppState {
 
         let old = self.ghost_track.take();
         let spc = 1.0 / chars_per_sec;
-        let mut transition: Option<(f32, f32)> = None;
-        if let Some(old_track) = old.as_ref()
-            && old_track.line_idx == anchor.line_idx
-            && old_track.key.correction != anchor.key.correction
-            && let Some(next_anchor) =
-                self.ghost_anchor_at(target_chars + 1.0, effective_margin, char_w)
-            && next_anchor.line_idx == anchor.line_idx
-        {
-            transition = Some((old_track.x_at(elapsed), next_anchor.x));
+        let mut transition: Option<(f32, f32, f32, f32, f64)> = None;
+        if let Some(old_track) = old.as_ref() {
+            if old_track.line_idx == anchor.line_idx
+                && old_track.key.correction != anchor.key.correction
+                && let Some(next_anchor) =
+                    self.ghost_anchor_at(target_chars + 1.0, effective_margin, char_w)
+                && next_anchor.line_idx == anchor.line_idx
+            {
+                transition = Some((
+                    old_track.x_at(elapsed),
+                    old_track.y_at(elapsed),
+                    next_anchor.x,
+                    anchor.ly,
+                    spc,
+                ));
+            } else if self.config.smooth_caret
+                && old_track.line_idx + 1 == anchor.line_idx
+                && old_track.key.correction == anchor.key.correction
+                && !anchor.at_or_past_end
+                && (old_track.to_x - old_track.x_at(elapsed)).abs() <= char_w * 1.5
+                && let Some(next_anchor) = self.ghost_anchor_at(
+                    target_chars + GHOST_WRAP_SECS * chars_per_sec,
+                    effective_margin,
+                    char_w,
+                )
+                && next_anchor.line_idx == anchor.line_idx
+            {
+                // Glide diagonally from the end of the previous line to the live spot on the next line.
+                transition = Some((
+                    old_track.x_at(elapsed),
+                    old_track.y_at(elapsed),
+                    next_anchor.x,
+                    anchor.ly,
+                    GHOST_WRAP_SECS,
+                ));
+            }
         }
 
-        if let Some((from_x, to_x)) = transition {
+        if let Some((from_x, from_y, to_x, to_y, dur_secs)) = transition {
             self.ghost_track = Some(GhostTrack {
                 line_idx: anchor.line_idx,
                 key: anchor.key,
-                next_wrap_secs: spc,
+                next_wrap_secs: dur_secs,
                 tween: rune::Tween::linear(
-                    [from_x, anchor.ly],
-                    [to_x, anchor.ly],
-                    Duration::from_secs_f64(spc),
+                    [from_x, from_y],
+                    [to_x, to_y],
+                    Duration::from_secs_f64(dur_secs),
                 ),
                 from_x,
                 to_x,
+                from_y,
+                to_y,
                 start_elapsed: elapsed,
-                duration_secs: spc,
-                settle_at: Some(elapsed + spc),
+                duration_secs: dur_secs,
+                settle_at: Some(elapsed + dur_secs),
             });
             return;
         }
@@ -586,6 +639,8 @@ impl AppState {
             tween: rune::Tween::linear([start_x, anchor.ly], [anchor.x_end, anchor.ly], dur),
             from_x: start_x,
             to_x: anchor.x_end,
+            from_y: anchor.ly,
+            to_y: anchor.ly,
             start_elapsed: elapsed,
             duration_secs: dur.as_secs_f64(),
             settle_at: None,
@@ -1455,6 +1510,7 @@ impl AppState {
             percent.clamp(75, 200)
         };
         self.config.ui_scale = val;
+        self.refresh_layout();
         self.save_config();
     }
 
@@ -1497,6 +1553,7 @@ impl Default for AppState {
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let system_scale = cx.system_text_scale();
+    s.system_text_scale.set(system_scale);
     let scale = s.config.effective_ui_scale(system_scale);
     cx.zoom(scale);
     let insets = cx.chrome_insets();
@@ -2219,6 +2276,7 @@ mod tests {
             palette: PaletteState::default(),
             layout_cache: LayoutCache::default(),
             window_w: 1000.0,
+            system_text_scale: std::cell::Cell::new(1.0),
             system_fonts: Vec::new(),
             active_family: Family::Mono,
             char_width_ratio: fonts::DEFAULT_CHAR_WIDTH_RATIO,
@@ -2272,5 +2330,152 @@ mod tests {
         assert!(state.custom_theme.is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_test_state(cfg: Config) -> AppState {
+        let theme = *find_theme(&cfg.theme_id);
+        let engine = Engine::new(&cfg.language);
+        AppState {
+            config: cfg,
+            color_overrides: ColorOverrides::default(),
+            colors_stamp: None,
+            custom_theme: None,
+            use_custom_theme: false,
+            active_theme: theme,
+            engine,
+            stats: StatsStore::open_memory(),
+            sound: SoundManager::new("off".to_owned(), 0.0),
+            commands: build_commands(&[], None),
+            page: Page::Typing,
+            stats_origin: Page::Typing,
+            settings_ui: SettingsUiState::default(),
+            palette: PaletteState::default(),
+            layout_cache: LayoutCache::default(),
+            window_w: 1200.0,
+            system_text_scale: std::cell::Cell::new(1.0),
+            system_fonts: Vec::new(),
+            active_family: Family::Mono,
+            char_width_ratio: fonts::DEFAULT_CHAR_WIDTH_RATIO,
+            caret_visible: true,
+            ghost_cursor_wpm: 0.0,
+            ghost_track: None,
+            clear_confirming: false,
+            toast: None,
+            timers: TimerDeadlines::default(),
+            last_result_is_pb: false,
+            last_result_pb_ref: 0.0,
+            hover: HoverState::default(),
+            history_filter: "all",
+            history_limit: 25,
+            stats_snapshot: StatsSnapshot::default(),
+            stats_error: None,
+            changelog_open: false,
+            updater: UpdaterState::default(),
+            fonts_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            waker: None,
+        }
+    }
+
+    #[test]
+    fn arena_width_should_match_zoomed_view_space() {
+        let mut cfg = Config::with_defaults(std::path::PathBuf::from("/tmp/unused-zoom.ini"));
+        cfg.ui_scale = 125;
+        cfg.test_width = TestWidth::Wide;
+        let mut state = make_test_state(cfg);
+
+        // Floating window: 1200 / 1.25 = 960 view points -> arena 800 (matches typing_page).
+        state.window_w = 1200.0;
+        assert!((state.arena_width() - 800.0).abs() < 1e-3);
+
+        // Full width: 1536 / 1.25 = 1228.8 view points -> arena 1068.8 (not capped at 1280).
+        state.window_w = 1536.0;
+        assert!((state.arena_width() - 1068.8).abs() < 1e-3);
+
+        // Narrow window clamps zoomed view width to 640 just like app_view().
+        state.window_w = 700.0;
+        assert!((state.arena_width() - 480.0).abs() < 1e-3);
+
+        // Auto scale follows recorded system_text_scale.
+        state.config.ui_scale = 0;
+        state.system_text_scale.set(1.5);
+        state.window_w = 1500.0;
+        assert!((state.arena_width() - 840.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ghost_track_should_glide_across_line_wrap_when_smooth_caret_enabled() {
+        let mut cfg = Config::with_defaults(std::path::PathBuf::from("/tmp/unused-ghost.ini"));
+        cfg.ghost_cursor = GhostCursorMode::Custom;
+        cfg.ghost_cursor_speed = 60;
+        cfg.font_size = 42;
+        cfg.ui_scale = 125;
+        cfg.test_width = TestWidth::Wide;
+        cfg.text_align = TextAlign::Justify;
+        cfg.smooth_caret = true;
+
+        let mut state = make_test_state(cfg);
+        state.engine.reset(TestMode::Words, 50);
+        state.window_w = 1200.0;
+        state.ghost_cursor_wpm = 60.0; // 5 chars/sec
+        state.engine.state = EngineState::Running;
+        state.refresh_layout();
+        assert!(state.layout_cache.lines.len() >= 3);
+
+        // Layout cache must match the exact zoomed arena width that typing_page renders.
+        assert!(state.layout_cache.matches(
+            &state.engine,
+            state.config.effective_font_size(),
+            views::typing_arena_width(1200.0 / 1.25, TestWidth::Wide),
+            state.config.text_align,
+            state.char_width_ratio,
+        ));
+
+        state.sync_ghost_track_at(0.0);
+        let line0 = state.ghost_track.as_ref().unwrap().clone();
+        assert_eq!(line0.line_idx, 0);
+        let wrap_at = line0.next_wrap_secs;
+        assert!(wrap_at > 0.0);
+
+        // Advancing right to the end of line 0 triggers a smooth cross-line glide from line 0 end to line 1.
+        state.sync_ghost_track_at(wrap_at + 0.001);
+        let wrap_track = state.ghost_track.as_ref().unwrap().clone();
+        assert_eq!(wrap_track.line_idx, 1);
+        assert!((wrap_track.from_x - line0.to_x).abs() < 1e-3);
+        assert!((wrap_track.from_y - line0.to_y).abs() < 1e-3);
+        assert!(wrap_track.to_y > line0.to_y);
+        assert!(wrap_track.settle_at.is_some());
+
+        // After the wrap glide settles, the track resumes steady horizontal gliding along line 1.
+        state.sync_ghost_track_at(wrap_at + 0.001 + GHOST_WRAP_SECS);
+        let line1 = state.ghost_track.as_ref().unwrap().clone();
+        assert_eq!(line1.line_idx, 1);
+        assert!((line1.from_y - wrap_track.to_y).abs() < 1e-3);
+        assert!((line1.to_y - line1.from_y).abs() < 1e-3);
+        assert!((line1.from_x - wrap_track.to_x).abs() < 1.0);
+        assert!(line1.settle_at.is_none());
+
+        // Turning smooth_caret off snaps directly to line 2 on wrap.
+        state.config.smooth_caret = false;
+        let wrap_at_2 = wrap_at + 0.001 + GHOST_WRAP_SECS + line1.next_wrap_secs + 0.001;
+        state.sync_ghost_track_at(wrap_at_2);
+        let line2 = state.ghost_track.as_ref().unwrap().clone();
+        assert_eq!(line2.line_idx, 2);
+        assert!((line2.from_y - line2.to_y).abs() < 1e-3);
+        assert!(line2.settle_at.is_none());
+
+        // Narrowing the window mid-line snaps cleanly rather than gliding diagonally from a stale end.
+        state.config.smooth_caret = true;
+        state.window_w = 1000.0;
+        state.layout_cache.ensure(
+            &state.engine,
+            state.config.effective_font_size(),
+            state.arena_width(),
+            state.config.text_align,
+            state.char_width_ratio,
+        );
+        state.sync_ghost_track_at(wrap_at_2 + 0.05);
+        let resized = state.ghost_track.as_ref().unwrap().clone();
+        assert!((resized.from_y - resized.to_y).abs() < 1e-3);
+        assert!(resized.settle_at.is_none());
     }
 }

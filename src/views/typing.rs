@@ -239,16 +239,16 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let font_size = s.config.effective_font_size();
     let font = s.active_family;
     let ratio = s.char_width_ratio;
-    let cache: Cow<'_, LayoutCache> =
-        if s.layout_cache
-            .matches(&s.engine, font_size, arena_w, s.config.text_align, ratio)
-        {
-            Cow::Borrowed(&s.layout_cache)
-        } else {
-            let mut fresh = LayoutCache::default();
-            fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align, ratio);
-            Cow::Owned(fresh)
-        };
+    let layout_matches =
+        s.layout_cache
+            .matches(&s.engine, font_size, arena_w, s.config.text_align, ratio);
+    let cache: Cow<'_, LayoutCache> = if layout_matches {
+        Cow::Borrowed(&s.layout_cache)
+    } else {
+        let mut fresh = LayoutCache::default();
+        fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align, ratio);
+        Cow::Owned(fresh)
+    };
     let is_idle = s.engine.state == EngineState::Idle;
     let is_failed = s.engine.state == EngineState::Failed;
 
@@ -408,7 +408,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child_exit_motion(Anim::INSTANT)
         .child(hud_el);
 
-    let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);
+    let canvas = typing_canvas(s, &cache, layout_matches, arena_w, effective_margin, theme);
 
     let footer = app_footer("typing-footer", win_w, is_idle, font, theme);
 
@@ -546,6 +546,7 @@ pub(super) fn append_word_spans(
 fn typing_canvas(
     s: &AppState,
     cache: &LayoutCache,
+    layout_matches: bool,
     arena_w: f32,
     effective_margin: f32,
     theme: &Theme,
@@ -673,8 +674,9 @@ fn typing_canvas(
     let caret_active = !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
     let show_caret = s.caret_visible && caret_active;
 
-    // Ghost cursor glides on the GPU via Rune's linear render-time Tween, keyed per line so wraps snap cleanly.
-    if s.engine.state == EngineState::Running
+    // Ghost cursor glides on the GPU via Rune's linear render-time Tween, stably keyed so line wraps glide smoothly.
+    if layout_matches
+        && s.engine.state == EngineState::Running
         && let Some(track) = &s.ghost_track
         && track.line_idx >= first_visible
         && track.line_idx <= last_visible
@@ -686,8 +688,7 @@ fn typing_canvas(
         };
         let ghost = el()
             .key(format!(
-                "ghost-cursor-{}-{}",
-                track.line_idx,
+                "ghost-cursor-{}",
                 s.config.ghost_cursor_style.as_str()
             ))
             .motion_intent(MotionIntent::TYPING)
