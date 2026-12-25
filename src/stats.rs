@@ -768,7 +768,16 @@ impl StatsStore {
 }
 
 fn csv_escape_field(field: &str) -> String {
-    format!("\"{}\"", field.replace('"', "\"\""))
+    let needs_prefix = matches!(
+        field.as_bytes().first(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    );
+    let escaped = field.replace('"', "\"\"");
+    if needs_prefix {
+        format!("\"'{escaped}\"")
+    } else {
+        format!("\"{escaped}\"")
+    }
 }
 
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
@@ -1175,6 +1184,11 @@ mod tests {
         assert_eq!(csv_escape_field("english_200"), "\"english_200\"");
         assert_eq!(csv_escape_field("a\"b"), "\"a\"\"b\"");
         assert_eq!(csv_escape_field("a,b\nc"), "\"a,b\nc\"");
+        assert_eq!(csv_escape_field("=SUM(A1)"), "\"'=SUM(A1)\"");
+        assert_eq!(csv_escape_field("+1+1"), "\"'+1+1\"");
+        assert_eq!(csv_escape_field("-cmd"), "\"'-cmd\"");
+        assert_eq!(csv_escape_field("@foo"), "\"'@foo\"");
+        assert_eq!(csv_escape_field("\tbar"), "\"'\tbar\"");
 
         let store = StatsStore::open_memory();
         store
