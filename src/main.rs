@@ -21,7 +21,7 @@ use rune::tok::Family;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use config::{CaretStyle, Config, GhostCursorMode, PRESET_FONT_SIZES, TestWidth, TextAlign};
-use engine::{Difficulty, Engine, EngineState, TestMode};
+use engine::{ConfidenceMode, Difficulty, Engine, EngineState, TestMode};
 use palette::{CommandItem, build_commands};
 use sound::SoundManager;
 use stats::{StatsSnapshot, StatsStore};
@@ -314,6 +314,7 @@ impl AppState {
         engine.set_punctuation(config.punctuation, false);
         engine.set_numbers(config.numbers, false);
         engine.difficulty = config.difficulty;
+        engine.confidence_mode = config.confidence_mode;
         engine.min_accuracy = config.min_accuracy;
         engine.min_speed = config.min_speed;
         let start_limit = if config.mode == TestMode::Words {
@@ -1171,6 +1172,7 @@ impl AppState {
         self.engine.set_punctuation(self.config.punctuation, false);
         self.engine.set_numbers(self.config.numbers, false);
         self.engine.difficulty = self.config.difficulty;
+        self.engine.confidence_mode = self.config.confidence_mode;
         self.engine.min_accuracy = self.config.min_accuracy;
         self.engine.min_speed = self.config.min_speed;
         let limit = if self.config.mode == TestMode::Words {
@@ -1321,6 +1323,21 @@ impl AppState {
         self.config.difficulty = difficulty;
         self.save_config();
         self.apply_config_reset(tx);
+    }
+
+    pub fn set_confidence_mode(&mut self, mode: ConfidenceMode, tx: &mut Tx) {
+        self.engine.confidence_mode = mode;
+        self.config.confidence_mode = mode;
+        self.save_config();
+        self.apply_config_reset(tx);
+    }
+
+    pub fn set_blind_mode(&mut self, enabled: bool) {
+        if self.config.blind_mode == enabled {
+            return;
+        }
+        self.config.blind_mode = enabled;
+        self.save_config();
     }
 
     pub fn set_min_accuracy(&mut self, acc: u32, tx: &mut Tx) {

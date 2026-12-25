@@ -7,7 +7,7 @@ use super::widgets::{
     stepped_slider, theme_dots, title_lang, ui_scale_label, volume_meta,
 };
 use crate::config::{CaretStyle, GhostCursorMode, PRESET_FONT_SIZES, TestWidth, TextAlign};
-use crate::engine::{Difficulty, TestMode};
+use crate::engine::{ConfidenceMode, Difficulty, TestMode};
 use crate::fonts;
 use crate::theme::Theme;
 
@@ -477,6 +477,46 @@ impl<'a> TabViewCtx<'a> {
                 None,
                 self.s.config.difficulty.label(),
                 self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn confidence_mode_row(&self) -> El {
+        let desc = match self.s.config.confidence_mode {
+            ConfidenceMode::Off => "Normal backspace behavior",
+            ConfidenceMode::On => "Prevent backspacing into previous words",
+            ConfidenceMode::Max => "Disable backspace completely while typing",
+        };
+        setting_row(
+            "row-confidence-mode",
+            "Confidence mode",
+            desc,
+            dropdown_trigger(
+                "dd-confidence-mode",
+                "confidence_mode",
+                self.dd_open("confidence_mode"),
+                None,
+                self.s.config.confidence_mode.label(),
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn blind_mode_row(&self) -> El {
+        setting_row(
+            "row-blind-mode",
+            "Blind mode",
+            "Hide error highlights and underlines while typing",
+            round_toggle(
+                "tgl-blind-mode",
+                "Blind mode",
+                self.s.config.blind_mode,
+                self.sp,
+                |s, _tx| {
+                    s.set_blind_mode(!s.config.blind_mode);
+                },
             ),
             self.sp,
         )

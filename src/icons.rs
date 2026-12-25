@@ -150,6 +150,18 @@ pub static GAUGE: Icon = Icon {
     body: r#"<path d="M12 14l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3.34 19a10 10 0 1 1 17.32 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 };
 
+pub static EYE_OFF: Icon = Icon {
+    name: "pace-eye-off",
+    view: 24.0,
+    body: r#"<path d="M10.7 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+pub static SHIELD: Icon = Icon {
+    name: "pace-shield",
+    view: 24.0,
+    body: r#"<path d="M12 3 4.5 6v5.5c0 4.9 3.2 8.7 7.5 9.8 4.3-1.1 7.5-4.9 7.5-9.8V6L12 3Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>"#,
+};
+
 pub static WINDOW_MINIMIZE: Icon = Icon {
     name: "pace-win-minimize",
     view: 24.0,

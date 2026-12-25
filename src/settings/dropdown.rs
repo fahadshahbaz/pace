@@ -11,7 +11,9 @@ use crate::config::{
     CaretStyle, GhostCursorMode, PRESET_GHOST_CURSOR_SPEEDS, PRESET_MIN_ACCURACIES,
     PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
 };
-use crate::engine::{Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
+use crate::engine::{
+    ConfidenceMode, Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS,
+};
 use crate::fonts;
 use crate::icons;
 use crate::motion::DROPDOWN_SPRINGS;
@@ -29,6 +31,7 @@ pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
         "limit" => "Length",
         "language" => "Language",
         "difficulty" => "Difficulty",
+        "confidence_mode" => "Confidence mode",
         "min_acc" => "Minimum accuracy",
         "min_speed" => "Minimum speed",
         "ghost_cursor" => "Ghost cursor",
@@ -400,6 +403,28 @@ pub(super) fn build_dropdown_menu(
                             sp,
                             move |s, tx| {
                                 s.set_difficulty(diff, tx);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
+            "confidence_mode" => (
+                "dd-confidence-mode",
+                "Confidence mode",
+                156.0,
+                ConfidenceMode::ALL
+                    .iter()
+                    .map(|&mode| {
+                        let active = s.config.confidence_mode == mode;
+                        dropdown_option(
+                            format!("dd-opt-conf-{}", mode.as_str()),
+                            None,
+                            mode.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, tx| {
+                                s.set_confidence_mode(mode, tx);
                                 s.close_settings_dropdown();
                             },
                         )

@@ -533,6 +533,7 @@ mod tests {
         let ctx = WordRenderCtx {
             cur_idx: 2,
             caret_style: CaretStyle::Block,
+            blind_mode: false,
             line_y: 40.0,
             char_w: 10.0,
             theme,
@@ -581,6 +582,51 @@ mod tests {
         let out2 = append_word_spans(&engine.words[2], 2, 120.0, &ctx, &mut content, &mut spans);
         assert_eq!(out2.caret_x, Some(130.0));
         assert_eq!(out2.block_char, Some((w2_second, 130.0, 40.0, 1)));
+    }
+
+    #[test]
+    fn append_word_spans_blind_mode_should_hide_error_and_overflow_highlights() {
+        let theme = crate::theme::find_theme("midnight");
+        let ctx = WordRenderCtx {
+            cur_idx: 1,
+            caret_style: CaretStyle::Line,
+            blind_mode: true,
+            line_y: 0.0,
+            char_w: 10.0,
+            theme,
+        };
+
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 4);
+        let w0 = engine.words[0].text.to_string();
+        engine.handle_key('!');
+        for c in w0.chars().skip(1) {
+            engine.handle_key(c);
+        }
+        engine.handle_key('z');
+        engine.handle_key(' ');
+
+        let w1 = engine.words[1].text.to_string();
+        engine.handle_key('!');
+        for c in w1.chars().skip(1) {
+            engine.handle_key(c);
+        }
+        engine.handle_key('q');
+
+        let mut content = String::new();
+        let mut spans = Vec::new();
+        let _ = append_word_spans(&engine.words[0], 0, 0.0, &ctx, &mut content, &mut spans);
+        assert_eq!(content, format!("{w0}z"));
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].color, Some(theme.text));
+        assert_eq!(spans[0].underline, None);
+
+        content.clear();
+        spans.clear();
+        let _ = append_word_spans(&engine.words[1], 1, 60.0, &ctx, &mut content, &mut spans);
+        assert_eq!(content, format!("{w1}q"));
+        assert!(spans.iter().all(|s| s.color == Some(theme.text)));
+        assert!(spans.iter().all(|s| s.underline.is_none()));
     }
 
     #[test]

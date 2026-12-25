@@ -189,6 +189,19 @@ fn search_tab(
         typing_rows.push(ctx.difficulty_row());
         visible_dropdowns.push("difficulty");
     }
+    if matches_query(
+        raw_query,
+        &["confidence", "backspace", "lock", "max", "on", "previous"],
+    ) {
+        typing_rows.push(ctx.confidence_mode_row());
+        visible_dropdowns.push("confidence_mode");
+    }
+    if matches_query(
+        raw_query,
+        &["blind", "hide", "error", "highlight", "underline", "flow"],
+    ) {
+        typing_rows.push(ctx.blind_mode_row());
+    }
     if matches_query(raw_query, &["accuracy", "min", "fail", "threshold"]) {
         typing_rows.push(ctx.min_acc_row());
         visible_dropdowns.push("min_acc");
@@ -233,6 +246,11 @@ fn search_tab(
         ("sc-settings", "Ctrl+,", "Open or close settings"),
         ("sc-esc", "Esc", "Restart test / go back"),
         ("sc-del", "Ctrl+Backspace", "Delete current word"),
+        (
+            "sc-badge-off",
+            "Ctrl+Click",
+            "Turn off an active mode badge",
+        ),
         ("sc-font", "Ctrl+= / - / 0", "Scale or reset font size"),
         ("sc-stats", "S", "Open stats dashboard"),
         ("sc-practice", "P", "Practice missed words"),
@@ -346,6 +364,8 @@ fn typing_tab(
             ctx.limit_row(),
             ctx.lang_row(),
             ctx.difficulty_row(),
+            ctx.confidence_mode_row(),
+            ctx.blind_mode_row(),
             ctx.min_acc_row(),
             ctx.min_speed_row(),
             ctx.punc_row(),
@@ -357,6 +377,7 @@ fn typing_tab(
         "limit",
         "language",
         "difficulty",
+        "confidence_mode",
         "min_acc",
         "min_speed",
     ]);
@@ -393,6 +414,12 @@ fn shortcuts_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
         ctx.sp,
         vec![
             shortcut_row("sc-del", "Ctrl+Backspace", "Delete current word", ctx.sp),
+            shortcut_row(
+                "sc-badge-off",
+                "Ctrl+Click",
+                "Turn off an active mode badge",
+                ctx.sp,
+            ),
             shortcut_row(
                 "sc-font",
                 "Ctrl+= / - / 0",

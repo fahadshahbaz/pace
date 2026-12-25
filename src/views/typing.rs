@@ -2,8 +2,8 @@ use std::borrow::Cow;
 
 use rune::tok::Family;
 use rune::{
-    Anim, Cursor, Curve, El, Icon, MotionBlur, MotionIntent, Span, Transition, Tx, col, el, icon,
-    rich, row, spacer, text,
+    Anim, Cursor, Curve, El, Icon, Mods, MotionBlur, MotionIntent, Span, Transition, Tx, col, el,
+    icon, rich, row, spacer, text,
 };
 
 use super::layout::{LayoutCache, typing_arena_width};
@@ -11,7 +11,8 @@ use super::{app_footer, key_hint};
 use crate::AppState;
 use crate::config::{CaretStyle, GhostCursorMode};
 use crate::engine::{
-    Difficulty, EngineState, FailReason, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+    ConfidenceMode, Difficulty, EngineState, FailReason, TIME_LIMITS, TestMode, WORD_LIMITS,
+    format_language_label,
 };
 use crate::fonts;
 use crate::icons;
@@ -301,9 +302,44 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     font,
                     theme,
                 )
+                .on_press_with(Mods::CTRL, |s: &mut AppState, tx: &mut Tx| {
+                    s.set_difficulty(Difficulty::Normal, tx);
+                })
                 .on_press(|s: &mut AppState, tx: &mut Tx| {
                     let next = s.engine.difficulty.next_active();
                     s.set_difficulty(next, tx);
+                }),
+            );
+        }
+        if s.engine.confidence_mode != ConfidenceMode::Off {
+            notices = notices.child(
+                mode_notice_badge(
+                    "confidence-badge",
+                    &icons::SHIELD,
+                    format!("confidence {}", s.engine.confidence_mode.as_str()),
+                    font,
+                    theme,
+                )
+                .on_press_with(Mods::CTRL, |s: &mut AppState, tx: &mut Tx| {
+                    s.set_confidence_mode(ConfidenceMode::Off, tx);
+                })
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    let next = s.engine.confidence_mode.next_active();
+                    s.set_confidence_mode(next, tx);
+                }),
+            );
+        }
+        if s.config.blind_mode {
+            notices = notices.child(
+                mode_notice_badge(
+                    "blind-mode-badge",
+                    &icons::EYE_OFF,
+                    "blind".to_owned(),
+                    font,
+                    theme,
+                )
+                .on_press_with(Mods::CTRL, |s: &mut AppState, _tx: &mut Tx| {
+                    s.set_blind_mode(false);
                 }),
             );
         }
@@ -316,6 +352,9 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     font,
                     theme,
                 )
+                .on_press_with(Mods::CTRL, |s: &mut AppState, tx: &mut Tx| {
+                    s.set_min_accuracy(0, tx);
+                })
                 .on_press(|s: &mut AppState, tx: &mut Tx| {
                     let next = crate::config::next_active_min_accuracy(s.engine.min_accuracy);
                     s.set_min_accuracy(next, tx);
@@ -331,6 +370,9 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     font,
                     theme,
                 )
+                .on_press_with(Mods::CTRL, |s: &mut AppState, tx: &mut Tx| {
+                    s.set_min_speed(0, tx);
+                })
                 .on_press(|s: &mut AppState, tx: &mut Tx| {
                     let next = crate::config::next_active_min_speed(s.engine.min_speed);
                     s.set_min_speed(next, tx);
@@ -349,6 +391,9 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             };
             notices = notices.child(
                 mode_notice_badge("ghost-cursor-badge", &icons::CLOCK, label, font, theme)
+                    .on_press_with(Mods::CTRL, |s: &mut AppState, _tx: &mut Tx| {
+                        s.set_ghost_cursor(GhostCursorMode::Off);
+                    })
                     .on_press(|s: &mut AppState, _tx: &mut Tx| {
                         let next = s.config.ghost_cursor.next_active();
                         s.set_ghost_cursor(next);
@@ -456,6 +501,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 pub(super) struct WordRenderCtx<'a> {
     pub(super) cur_idx: usize,
     pub(super) caret_style: CaretStyle,
+    pub(super) blind_mode: bool,
     pub(super) line_y: f32,
     pub(super) char_w: f32,
     pub(super) theme: &'a Theme,
@@ -479,8 +525,11 @@ pub(super) fn append_word_spans(
     let w_start = content.len();
 
     if word_idx < ctx.cur_idx {
-        if word.is_perfect() {
+        if word.is_perfect() || ctx.blind_mode {
             content.push_str(word.text.as_ref());
+            if ctx.blind_mode && word.has_overflow() {
+                content.push_str(word.overflow_str());
+            }
             spans.push(Span::new(w_start, content.len()).color(ctx.theme.text));
         } else {
             let mut typed_chars = word.typed.chars();
@@ -515,7 +564,7 @@ pub(super) fn append_word_spans(
             let cs = content.len();
             content.push(tc);
             if ci < typed_len {
-                let col = if typed_chars.next() == Some(tc) {
+                let col = if ctx.blind_mode || typed_chars.next() == Some(tc) {
                     ctx.theme.text
                 } else {
                     ctx.theme.error
@@ -532,7 +581,12 @@ pub(super) fn append_word_spans(
         if word.has_overflow() {
             let os = content.len();
             content.push_str(word.overflow_str());
-            spans.push(Span::new(os, content.len()).color(ctx.theme.overflow));
+            let col = if ctx.blind_mode {
+                ctx.theme.text
+            } else {
+                ctx.theme.overflow
+            };
+            spans.push(Span::new(os, content.len()).color(col));
         }
         out.caret_x = Some(word_x + typed_len as f32 * ctx.char_w);
     } else {
@@ -595,6 +649,7 @@ fn typing_canvas(
             let word_ctx = WordRenderCtx {
                 cur_idx,
                 caret_style: s.config.caret_style,
+                blind_mode: s.config.blind_mode,
                 line_y: ly,
                 char_w,
                 theme,

@@ -10,7 +10,8 @@ use crate::config::{
     PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
 };
 use crate::engine::{
-    Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+    ConfidenceMode, Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS,
+    format_language_label,
 };
 use crate::fonts;
 use crate::icons;
@@ -26,6 +27,8 @@ pub enum CommandAction {
     TogglePunctuation,
     ToggleNumbers,
     SetDifficulty(Difficulty),
+    SetConfidenceMode(ConfidenceMode),
+    ToggleBlindMode,
     SetMinAccuracy(u32),
     SetMinSpeed(u32),
     SetSmoothCaret(bool),
@@ -173,6 +176,8 @@ impl CommandItem {
             CommandAction::TogglePunctuation => ctx.engine.punctuation_enabled,
             CommandAction::ToggleNumbers => ctx.engine.numbers_enabled,
             CommandAction::SetDifficulty(d) => ctx.engine.difficulty == *d,
+            CommandAction::SetConfidenceMode(c) => ctx.engine.confidence_mode == *c,
+            CommandAction::ToggleBlindMode => ctx.config.blind_mode,
             CommandAction::SetMinAccuracy(acc) => ctx.engine.min_accuracy == *acc,
             CommandAction::SetMinSpeed(sp) => ctx.engine.min_speed == *sp,
             CommandAction::SetSmoothCaret(on) => ctx.config.smooth_caret == *on,
@@ -391,6 +396,42 @@ pub fn build_commands(
             CommandAction::SetDifficulty(diff),
         ));
     }
+
+    for (conf, id, subtitle) in [
+        (
+            ConfidenceMode::Off,
+            "confidence-off",
+            "Normal backspace behavior",
+        ),
+        (
+            ConfidenceMode::On,
+            "confidence-on",
+            "Prevent backspacing into previous words",
+        ),
+        (
+            ConfidenceMode::Max,
+            "confidence-max",
+            "Disable backspace completely while typing",
+        ),
+    ] {
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Confidence mode > {}", conf.label()),
+            subtitle.to_owned(),
+            "Typing",
+            None,
+            CommandAction::SetConfidenceMode(conf),
+        ));
+    }
+
+    items.push(CommandItem::new(
+        Cow::Borrowed("mod-blind-mode-toggle"),
+        "Typing > Blind mode".to_owned(),
+        "Toggle hiding error highlights and underlines while typing".to_owned(),
+        "Typing",
+        None,
+        CommandAction::ToggleBlindMode,
+    ));
 
     for acc in PRESET_MIN_ACCURACIES {
         let id = match acc {
@@ -882,6 +923,8 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::TogglePunctuation => s.toggle_punctuation(tx),
         CommandAction::ToggleNumbers => s.toggle_numbers(tx),
         CommandAction::SetDifficulty(d) => s.set_difficulty(d, tx),
+        CommandAction::SetConfidenceMode(c) => s.set_confidence_mode(c, tx),
+        CommandAction::ToggleBlindMode => s.set_blind_mode(!s.config.blind_mode),
         CommandAction::SetMinAccuracy(acc) => s.set_min_accuracy(acc, tx),
         CommandAction::SetMinSpeed(sp) => s.set_min_speed(sp, tx),
         CommandAction::SetSmoothCaret(on) => s.set_smooth_caret(on),

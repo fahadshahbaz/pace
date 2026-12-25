@@ -121,6 +121,48 @@ impl Difficulty {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfidenceMode {
+    Off,
+    On,
+    Max,
+}
+
+impl ConfidenceMode {
+    pub const ALL: [Self; 3] = [Self::Off, Self::On, Self::Max];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::On => "on",
+            Self::Max => "max",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::On => "On",
+            Self::Max => "Max",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "on" => Self::On,
+            "max" => Self::Max,
+            _ => Self::Off,
+        }
+    }
+
+    pub fn next_active(self) -> Self {
+        match self {
+            Self::On => Self::Max,
+            Self::Max | Self::Off => Self::On,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailReason {
     MinAccuracy,
     MinSpeed,
@@ -257,6 +299,7 @@ pub struct Engine {
     pub mode: TestMode,
     pub mode_limit: usize,
     pub difficulty: Difficulty,
+    pub confidence_mode: ConfidenceMode,
     pub min_accuracy: u32,
     pub min_speed: u32,
     pub state: EngineState,
@@ -316,6 +359,7 @@ impl Engine {
             mode: TestMode::Words,
             mode_limit: 25,
             difficulty: Difficulty::Normal,
+            confidence_mode: ConfidenceMode::Off,
             min_accuracy: 0,
             min_speed: 0,
             state: EngineState::Idle,
@@ -824,6 +868,9 @@ impl Engine {
             self.finish_test_at(now);
             return true;
         }
+        if self.confidence_mode == ConfidenceMode::Max {
+            return false;
+        }
 
         let idx = self.current_word_index;
         if idx >= self.words.len() {
@@ -856,7 +903,10 @@ impl Engine {
             return false;
         }
 
-        if idx > 0 && !self.words[idx - 1].is_perfect() {
+        if self.confidence_mode == ConfidenceMode::Off
+            && idx > 0
+            && !self.words[idx - 1].is_perfect()
+        {
             self.current_word_index -= 1;
             let prev_idx = self.current_word_index;
             self.words[prev_idx].completed = false;
@@ -1499,5 +1549,49 @@ mod tests {
         let engine = Engine::new("klingon");
         assert_eq!(engine.language, "english_200");
         assert_eq!(load_dictionary("klingon"), load_dictionary("english_200"));
+    }
+
+    #[test]
+    fn confidence_mode_should_restrict_backspace_as_configured() {
+        // Off: can backspace inside current word and back into previous wrong word.
+        let mut off = Engine::with_seed("english_200", 5);
+        off.reset(TestMode::Words, 5);
+        off.handle_key('!');
+        off.handle_key(' ');
+        assert_eq!(off.current_word_index, 1);
+        off.handle_backspace(false);
+        assert_eq!(off.current_word_index, 0);
+
+        // On: can backspace inside current word, cannot return to previous wrong word.
+        let mut on = Engine::with_seed("english_200", 5);
+        on.confidence_mode = ConfidenceMode::On;
+        on.reset(TestMode::Words, 5);
+        on.handle_key('!');
+        on.handle_key(' ');
+        assert_eq!(on.current_word_index, 1);
+        on.handle_backspace(false);
+        assert_eq!(on.current_word_index, 1);
+        on.handle_backspace(true);
+        assert_eq!(on.current_word_index, 1);
+        on.handle_key('a');
+        on.handle_key('b');
+        assert_eq!(on.words[1].typed, "ab");
+        on.handle_backspace(false);
+        assert_eq!(on.words[1].typed, "a");
+
+        // Max: disables backspace and Ctrl+Backspace completely.
+        let mut max = Engine::with_seed("english_200", 5);
+        max.confidence_mode = ConfidenceMode::Max;
+        max.reset(TestMode::Words, 5);
+        max.handle_key('a');
+        max.handle_key('b');
+        max.handle_backspace(false);
+        assert_eq!(max.words[0].typed, "ab");
+        max.handle_backspace(true);
+        assert_eq!(max.words[0].typed, "ab");
+        max.handle_key(' ');
+        assert_eq!(max.current_word_index, 1);
+        max.handle_backspace(false);
+        assert_eq!(max.current_word_index, 1);
     }
 }
