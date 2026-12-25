@@ -120,6 +120,12 @@ impl CommandItem {
         }
     }
 
+    fn with_keyword(mut self, keyword: &str) -> Self {
+        self.search_key.push(' ');
+        self.search_key.push_str(&keyword.to_lowercase());
+        self
+    }
+
     #[cfg(test)]
     pub fn score(&self, query: &str) -> Option<i32> {
         let q = query.trim().to_lowercase();
@@ -263,25 +269,31 @@ pub fn build_commands(
     let mut items = Vec::with_capacity(81 + system_fonts.len());
 
     if let Some(t) = custom_theme {
-        items.push(CommandItem::new(
-            Cow::Borrowed(t.id),
-            format!("Theme > {}", t.name),
-            t.description.to_owned(),
-            "Theme",
-            Some(t.accent),
-            CommandAction::SetTheme(t.id),
-        ));
+        items.push(
+            CommandItem::new(
+                Cow::Borrowed(t.id),
+                format!("Theme > {}", t.name),
+                t.description.to_owned(),
+                "Theme",
+                Some(t.accent),
+                CommandAction::SetTheme(t.id),
+            )
+            .with_keyword(if t.is_dark() { "dark" } else { "light" }),
+        );
     }
 
     for t in themes() {
-        items.push(CommandItem::new(
-            Cow::Borrowed(t.id),
-            format!("Theme > {}", t.name),
-            t.description.to_owned(),
-            "Theme",
-            Some(t.accent),
-            CommandAction::SetTheme(t.id),
-        ));
+        items.push(
+            CommandItem::new(
+                Cow::Borrowed(t.id),
+                format!("Theme > {}", t.name),
+                t.description.to_owned(),
+                "Theme",
+                Some(t.accent),
+                CommandAction::SetTheme(t.id),
+            )
+            .with_keyword(if t.is_dark() { "dark" } else { "light" }),
+        );
     }
 
     for &limit in &WORD_LIMITS {
@@ -857,7 +869,7 @@ pub fn filtered_command_indices(commands: &[CommandItem], query: &str) -> Vec<us
         .filter_map(|(i, cmd)| cmd.score_normalized(&q).map(|sc| (i, sc)))
         .collect();
     ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
-    ranked.into_iter().take(15).map(|(i, _)| i).collect()
+    ranked.into_iter().take(20).map(|(i, _)| i).collect()
 }
 
 pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
@@ -1274,5 +1286,36 @@ mod tests {
         assert!(is_query_mutating_key(&Key::Backspace));
         assert!(!is_query_mutating_key(&Key::Down));
         assert!(!is_query_mutating_key(&Key::Left));
+    }
+
+    #[test]
+    fn dark_and_light_queries_should_match_all_matching_themes() {
+        let cmds = build_commands(&[], None);
+        let dark_ids: Vec<&str> = filtered_command_indices(&cmds, "dark")
+            .into_iter()
+            .filter_map(|i| match cmds[i].action {
+                CommandAction::SetTheme(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let light_ids: Vec<&str> = filtered_command_indices(&cmds, "light")
+            .into_iter()
+            .filter_map(|i| match cmds[i].action {
+                CommandAction::SetTheme(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+
+        for t in themes() {
+            if t.is_dark() {
+                assert!(dark_ids.contains(&t.id), "dark missing {}", t.id);
+                assert!(!light_ids.contains(&t.id), "light wrongly matched {}", t.id);
+            } else {
+                assert!(light_ids.contains(&t.id), "light missing {}", t.id);
+                assert!(!dark_ids.contains(&t.id), "dark wrongly matched {}", t.id);
+            }
+        }
+        assert_eq!(dark_ids.len(), 16);
+        assert_eq!(light_ids.len(), 3);
     }
 }
