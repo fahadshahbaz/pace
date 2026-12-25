@@ -3,10 +3,10 @@
 
   # Pace
 
-  **A minimalistic, keyboard-centric typing experience**
+  **A native, offline typing test built for speed and focus**
 
-  GPU-accelerated desktop app written in Rust with [Rune](https://github.com/anomalyco/rune), inspired by [Monkeytype](https://monkeytype.com).
-  Rebuilt from the [original Vala/GTK4 app](https://github.com/fahadshahbaz/pace-vala) in Rust for fast native performance on Linux (`x86_64`), with macOS and Windows planned for later.
+  No browser tab, no account, no cloud sync. Pace is a GPU-accelerated desktop app in Rust + [Rune](https://github.com/anomalyco/rune) with local SQLite history, live-reloading `colors.ini` theming for Wayland setups, and a keyboard-first workflow.
+  Rebuilt from the [original Vala/GTK4 app](https://github.com/fahadshahbaz/pace-vala) for Linux (`x86_64`), with macOS and Windows planned later.
 </div>
 
 <p align="center">
@@ -18,9 +18,9 @@
 - **Keyboard-first workflow**: Switch modes, themes, dictionaries, and settings from the Command Palette without leaving the home row.
 - **Smooth typing canvas**: GPU-rendered 3-line view with smooth caret glide, line transitions, focus mode, and Line, Block, or Underline styles.
 - **Ghost cursor**: Race your PB, recent average, daily best, last test, or a custom WPM target (committed mistakes push it ahead, matching Monkeytype).
-- **Modes & modifiers**: Word (`10` to `100`) and timed (`15` to `120`s) tests, punctuation, numbers, difficulty (`expert`, `master`), min speed/accuracy limits, and 4 English lists (`200` to `10k`).
+- **Modes & modifiers**: Word (`10` to `100`) and timed (`15` to `120`s) tests, punctuation, numbers, difficulty (`expert`, `master`), blind mode, confidence mode (`on`, `max`), min speed/accuracy limits, 4 English lists (`200` to `10k`), and `Ctrl+Click` to turn off active mode badges.
 - **Results & local stats**: Net/raw WPM, accuracy, consistency, interactive chart, 52-week heatmap, personal bests, CSV export, and missed-word drills, stored locally in SQLite.
-- **Themes, fonts & scaling**: 19 built-in themes plus optional `colors.ini` overrides, system monospace font picker, auto/manual UI scaling, alignment presets, and searchable settings.
+- **Themes, fonts & scaling**: 19 built-in themes plus live-reloading `colors.ini` overrides, system monospace font picker, auto/manual UI scaling, alignment presets, and searchable settings.
 - **Keypress audio**: NovelKeys Cream, Akko Lavender, and Rubber Keys sound packs with pure-Rust native playback.
 
 ## Keyboard-First Workflow
@@ -100,7 +100,7 @@ Pace uses the same paths as `pace-vala`, so existing configs and test history ca
 
 ### Custom Colors (`colors.ini`)
 
-Create `~/.config/pace/colors.ini` (or `$XDG_CONFIG_HOME/pace/colors.ini`) to override the built-in theme without modifying `config.ini` (useful for wallpaper theming tools like `matugen`, `wallust`, `pywal`, or Noctalia). If the file exists, Pace loads it on startup as the `Custom` theme; missing files, omitted keys, or invalid values fall back to your selected built-in theme.
+Create `~/.config/pace/colors.ini` (or `$XDG_CONFIG_HOME/pace/colors.ini`) to override the built-in theme without modifying `config.ini` (useful for wallpaper theming tools like `matugen`, `wallust`, `pywal`, or Noctalia). Pace checks the file every second and live-reloads changes as the `Custom` theme with no restart needed; missing files, omitted keys, or invalid values fall back to your selected built-in theme.
 
 Supported formats: `#RGB`, `#RRGGBB`, and `#RRGGBBAA` (leading `#` and quotes are optional). Comment lines starting with `#` or `;` and `[section]` headers are ignored.
 
@@ -119,6 +119,13 @@ overflow = #db4b4b
 ```
 
 Derived shades (cards, hover fills, and contrast ink) are recomputed automatically. You can still switch back to built-in themes from Settings, the Command Palette, or `Shift+Tab`.
+
+## Why Rust & Rune
+
+- **Moving off Vala/GTK4**: Switching to Rust + Rune gave direct Vulkan rendering control, tighter caret and line-scroll motion, and a single self-contained binary with bundled SQLite and pure-Rust audio (`cpal`, embedded WAV packs, 16-voice mixer).
+- **Exact monospace layout**: Pace reads only the needed font tables to measure glyph width (caching the ratio in `$XDG_CACHE_HOME/pace/font-ratio.cache`) and uses Knuth-Plass line breaking with zero letter spacing so the caret stays locked to the grid.
+- **Responsive keystroke path**: Audio stream opening and recovery run off the typing thread, sound packs decode lazily, system font discovery runs in the background, and layout geometry is cached across scaled frames.
+- **Ghost cursor & UI scaling**: The ghost cursor tracks Rune's zoomed coordinate space, glides smoothly across line wraps, and mirrors Monkeytype-style penalty pacing when wrong words are committed.
 
 ## Acknowledgements & Credits
 
