@@ -225,7 +225,7 @@ pub struct AppState {
     pub color_overrides: ColorOverrides,
     pub colors_stamp: Option<theme::FileStamp>,
     pub colors_dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    pub colors_watching: bool,
+    pub colors_watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub custom_theme: Option<Theme>,
     pub use_custom_theme: bool,
     pub active_theme: Theme,
@@ -343,7 +343,7 @@ impl AppState {
             color_overrides,
             colors_stamp,
             colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            colors_watching: false,
+            colors_watching: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             custom_theme,
             use_custom_theme,
             active_theme,
@@ -1638,9 +1638,10 @@ fn setup(s: &mut AppState, waker: rune::Waker) {
     s.waker = Some(waker.clone());
     s.sound.set_waker(waker.clone());
     if !is_headless_invocation() {
-        s.colors_watching = theme::spawn_colors_watcher(
+        theme::spawn_colors_watcher(
             s.config.colors_path(),
             std::sync::Arc::clone(&s.colors_dirty),
+            std::sync::Arc::clone(&s.colors_watching),
             waker.clone(),
         );
     }
@@ -1773,7 +1774,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
-    if !is_headless_invocation() && !s.colors_watching {
+    if !is_headless_invocation() && !s.colors_watching.load(std::sync::atomic::Ordering::Acquire) {
         if let Some(due) = s.timers.next_colors_check_at {
             if now >= due {
                 let next = now + COLORS_RELOAD_INTERVAL_SECS;
@@ -2321,7 +2322,7 @@ mod tests {
             color_overrides: ColorOverrides::default(),
             colors_stamp: None,
             colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            colors_watching: false,
+            colors_watching: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             custom_theme: None,
             use_custom_theme: false,
             active_theme: base,
@@ -2399,7 +2400,7 @@ mod tests {
             color_overrides: ColorOverrides::default(),
             colors_stamp: None,
             colors_dirty: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            colors_watching: false,
+            colors_watching: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             custom_theme: None,
             use_custom_theme: false,
             active_theme: theme,

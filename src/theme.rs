@@ -539,13 +539,68 @@ pub fn file_stamp(path: &Path) -> Option<FileStamp> {
 }
 
 /// Watches `colors.ini`'s parent directory via `inotify` on Linux so theme overrides
-/// reload immediately with zero idle polling wakeups. Returns `false` if unsupported
-/// or if the directory does not exist yet (caller falls back to periodic polling).
+/// reload immediately with zero idle polling wakeups. Sets `watching` to `true` while
+/// active and clears it to `false` if unsupported, if the directory does not exist yet,
+/// or if re-arming fails after parent directory replacement (caller falls back to polling).
 #[cfg(target_os = "linux")]
 pub fn spawn_colors_watcher(
     path: std::path::PathBuf,
     dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
     waker: rune::Waker,
+) -> bool {
+    const REARM_RETRY_DELAYS: &[std::time::Duration] = &[
+        std::time::Duration::from_millis(0),
+        std::time::Duration::from_millis(10),
+        std::time::Duration::from_millis(25),
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_millis(100),
+        std::time::Duration::from_millis(150),
+        std::time::Duration::from_millis(250),
+        std::time::Duration::from_millis(500),
+    ];
+    spawn_colors_watcher_with_delays(path, dirty, watching, move || waker(), REARM_RETRY_DELAYS)
+}
+
+#[cfg(target_os = "linux")]
+fn rearm_colors_watch(
+    fd: libc::c_int,
+    c_parent: &std::ffi::CString,
+    old_wd: libc::c_int,
+    remove_old: bool,
+    mask: u32,
+    retry_delays: &[std::time::Duration],
+) -> Option<libc::c_int> {
+    if remove_old {
+        // SAFETY: `fd` is a live inotify descriptor and `old_wd` was returned by `inotify_add_watch`.
+        unsafe {
+            libc::inotify_rm_watch(fd, old_wd);
+        }
+    }
+    for &delay in retry_delays {
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
+        // SAFETY: `fd` is a live inotify descriptor and `c_parent` is NUL-terminated.
+        let new_wd = unsafe { libc::inotify_add_watch(fd, c_parent.as_ptr(), mask) };
+        if new_wd >= 0 {
+            return Some(new_wd);
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ENOENT) | Some(libc::EAGAIN) => continue,
+            _ => return None,
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_colors_watcher_with_delays(
+    path: std::path::PathBuf,
+    dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    waker: impl Fn() + Send + 'static,
+    retry_delays: &'static [std::time::Duration],
 ) -> bool {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -564,18 +619,22 @@ pub fn spawn_colors_watcher(
     }
 
     let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        watching.store(false, Ordering::Release);
         return false;
     };
     let Some(target_name) = path.file_name().map(|n| n.as_bytes().to_vec()) else {
+        watching.store(false, Ordering::Release);
         return false;
     };
     let Ok(c_parent) = CString::new(parent.as_os_str().as_bytes()) else {
+        watching.store(false, Ordering::Release);
         return false;
     };
 
     // SAFETY: `IN_CLOEXEC` is a valid flag with no pointer arguments.
     let raw_fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
     if raw_fd < 0 {
+        watching.store(false, Ordering::Release);
         return false;
     }
     let fd = FdGuard(raw_fd);
@@ -589,14 +648,21 @@ pub fn spawn_colors_watcher(
         | libc::IN_DELETE_SELF
         | libc::IN_MOVE_SELF;
     // SAFETY: `fd.0` is a live inotify descriptor and `c_parent` is NUL-terminated.
-    let wd = unsafe { libc::inotify_add_watch(fd.0, c_parent.as_ptr(), mask) };
-    if wd < 0 {
+    let initial_wd = unsafe { libc::inotify_add_watch(fd.0, c_parent.as_ptr(), mask) };
+    if initial_wd < 0 {
+        watching.store(false, Ordering::Release);
         return false;
     }
 
+    watching.store(true, Ordering::Release);
+    let watching_thread = std::sync::Arc::clone(&watching);
     let spawned = std::thread::Builder::new()
         .name("pace-colors-watch".to_owned())
         .spawn(move || {
+            // Move the entire `FdGuard` into the thread; capturing only `fd.0` lets Rust
+            // copy the `c_int` and drop `fd` when the spawning function returns.
+            let fd = fd;
+            let mut wd = initial_wd;
             let mut buf = [0u8; 4096];
             let header_size = std::mem::size_of::<libc::inotify_event>();
             loop {
@@ -616,6 +682,8 @@ pub fn spawn_colors_watcher(
                 let total = n as usize;
                 let mut offset = 0usize;
                 let mut hit = false;
+                let mut needs_rearm = false;
+                let mut remove_old = false;
                 while offset + header_size <= total {
                     // SAFETY: `offset + header_size <= total`, unaligned read avoids alignment assumptions.
                     let ev = unsafe {
@@ -631,7 +699,24 @@ pub fn spawn_colors_watcher(
                         Some(v) if v <= total => v,
                         _ => break,
                     };
-                    if name_len == 0 {
+                    if (ev.mask & libc::IN_Q_OVERFLOW) != 0 {
+                        hit = true;
+                        offset = next;
+                        continue;
+                    }
+                    if ev.wd != wd {
+                        offset = next;
+                        continue;
+                    }
+                    if (ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED))
+                        != 0
+                    {
+                        needs_rearm = true;
+                        if (ev.mask & libc::IN_MOVE_SELF) != 0 {
+                            remove_old = true;
+                        }
+                        hit = true;
+                    } else if name_len == 0 {
                         hit = true;
                     } else {
                         let name_bytes =
@@ -647,17 +732,37 @@ pub fn spawn_colors_watcher(
                     dirty.store(true, Ordering::Release);
                     waker();
                 }
+                if needs_rearm {
+                    match rearm_colors_watch(fd.0, &c_parent, wd, remove_old, mask, retry_delays) {
+                        Some(new_wd) => {
+                            wd = new_wd;
+                            // Re-check in case `colors.ini` changed during the recreation gap.
+                            dirty.store(true, Ordering::Release);
+                            waker();
+                        }
+                        None => break,
+                    }
+                }
             }
+            watching_thread.store(false, Ordering::Release);
+            dirty.store(true, Ordering::Release);
+            waker();
         });
-    spawned.is_ok()
+    if spawned.is_err() {
+        watching.store(false, Ordering::Release);
+        return false;
+    }
+    true
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn spawn_colors_watcher(
     _path: std::path::PathBuf,
     _dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
     _waker: rune::Waker,
 ) -> bool {
+    watching.store(false, std::sync::atomic::Ordering::Release);
     false
 }
 
@@ -1004,6 +1109,223 @@ mod tests {
                 "{}: swatch_fg/bg {swatch_fg_cr:.2} < 4.0",
                 t.id
             );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod watcher_tests {
+        use super::*;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        static TEST_DIR_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+        struct TempDir(std::path::PathBuf);
+        impl TempDir {
+            fn new(prefix: &str) -> Self {
+                let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+                let path = std::env::temp_dir()
+                    .join(format!("pace-{prefix}-{}-{seq}", std::process::id()));
+                let _ = fs::remove_dir_all(&path);
+                fs::create_dir_all(&path).unwrap();
+                Self(path)
+            }
+        }
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
+            let start = Instant::now();
+            while start.elapsed() < timeout {
+                if pred() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            pred()
+        }
+
+        #[test]
+        fn colors_watcher_rearms_after_parent_dir_replacement() {
+            const DELAYS: &[Duration] = &[
+                Duration::from_millis(0),
+                Duration::from_millis(10),
+                Duration::from_millis(25),
+                Duration::from_millis(50),
+                Duration::from_millis(100),
+            ];
+            let root = TempDir::new("watch-swap");
+            let parent = root.0.join("cfg");
+            let moved = root.0.join("cfg-old");
+            let colors = parent.join("colors.ini");
+            fs::create_dir_all(&parent).unwrap();
+            fs::write(&colors, "bg=#111111\n").unwrap();
+
+            let dirty = Arc::new(AtomicBool::new(false));
+            let watching = Arc::new(AtomicBool::new(false));
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let wakes_clone = Arc::clone(&wakes);
+            assert!(spawn_colors_watcher_with_delays(
+                colors.clone(),
+                Arc::clone(&dirty),
+                Arc::clone(&watching),
+                move || {
+                    wakes_clone.fetch_add(1, Ordering::Release);
+                },
+                DELAYS,
+            ));
+
+            // Atomic directory swap (simulates stow / Nix home-manager).
+            fs::rename(&parent, &moved).unwrap();
+            fs::create_dir_all(&parent).unwrap();
+            fs::write(&colors, "bg=#222222\n").unwrap();
+
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+            assert!(watching.load(Ordering::Acquire));
+
+            // Give the re-arm a moment to settle, then clear flags and verify edits in
+            // the new directory inode still fire.
+            std::thread::sleep(Duration::from_millis(30));
+            dirty.store(false, Ordering::Release);
+            wakes.store(0, Ordering::Release);
+            fs::write(&colors, "bg=#333333\n").unwrap();
+
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+            assert!(watching.load(Ordering::Acquire));
+        }
+
+        #[test]
+        fn colors_watcher_rearms_after_delete_and_delayed_recreate() {
+            const DELAYS: &[Duration] = &[
+                Duration::from_millis(0),
+                Duration::from_millis(20),
+                Duration::from_millis(50),
+                Duration::from_millis(100),
+                Duration::from_millis(200),
+            ];
+            let root = TempDir::new("watch-recreate");
+            let parent = root.0.join("cfg");
+            let colors = parent.join("colors.ini");
+            fs::create_dir_all(&parent).unwrap();
+            fs::write(&colors, "bg=#111111\n").unwrap();
+
+            let dirty = Arc::new(AtomicBool::new(false));
+            let watching = Arc::new(AtomicBool::new(false));
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let wakes_clone = Arc::clone(&wakes);
+            assert!(spawn_colors_watcher_with_delays(
+                colors.clone(),
+                Arc::clone(&dirty),
+                Arc::clone(&watching),
+                move || {
+                    wakes_clone.fetch_add(1, Ordering::Release);
+                },
+                DELAYS,
+            ));
+
+            fs::remove_dir_all(&parent).unwrap();
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire)
+            }));
+            std::thread::sleep(Duration::from_millis(35));
+            fs::create_dir_all(&parent).unwrap();
+            fs::write(&colors, "bg=#444444\n").unwrap();
+
+            // Wait for re-arm to finish and verify subsequent edits fire.
+            std::thread::sleep(Duration::from_millis(60));
+            assert!(watching.load(Ordering::Acquire));
+            dirty.store(false, Ordering::Release);
+            wakes.store(0, Ordering::Release);
+            fs::write(&colors, "bg=#555555\n").unwrap();
+
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+            assert!(watching.load(Ordering::Acquire));
+        }
+
+        #[test]
+        fn colors_watcher_falls_back_when_parent_dir_permanently_removed() {
+            const DELAYS: &[Duration] = &[Duration::from_millis(10), Duration::from_millis(10)];
+            let root = TempDir::new("watch-gone");
+            let parent = root.0.join("cfg");
+            let colors = parent.join("colors.ini");
+            fs::create_dir_all(&parent).unwrap();
+
+            let dirty = Arc::new(AtomicBool::new(false));
+            let watching = Arc::new(AtomicBool::new(false));
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let wakes_clone = Arc::clone(&wakes);
+            assert!(spawn_colors_watcher_with_delays(
+                colors,
+                Arc::clone(&dirty),
+                Arc::clone(&watching),
+                move || {
+                    wakes_clone.fetch_add(1, Ordering::Release);
+                },
+                DELAYS,
+            ));
+
+            fs::remove_dir_all(&parent).unwrap();
+            assert!(wait_until(Duration::from_secs(2), || {
+                !watching.load(Ordering::Acquire)
+                    && dirty.load(Ordering::Acquire)
+                    && wakes.load(Ordering::Acquire) > 0
+            }));
+        }
+
+        #[test]
+        fn colors_watcher_handles_edit_atomic_rename_and_delete() {
+            const DELAYS: &[Duration] = &[Duration::from_millis(10)];
+            let root = TempDir::new("watch-normal");
+            let colors = root.0.join("colors.ini");
+            let tmp = root.0.join("colors.ini.tmp");
+
+            let dirty = Arc::new(AtomicBool::new(false));
+            let watching = Arc::new(AtomicBool::new(false));
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let wakes_clone = Arc::clone(&wakes);
+            assert!(spawn_colors_watcher_with_delays(
+                colors.clone(),
+                Arc::clone(&dirty),
+                Arc::clone(&watching),
+                move || {
+                    wakes_clone.fetch_add(1, Ordering::Release);
+                },
+                DELAYS,
+            ));
+
+            // Normal write.
+            fs::write(&colors, "bg=#111111\n").unwrap();
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+
+            // Atomic rename into directory.
+            dirty.store(false, Ordering::Release);
+            wakes.store(0, Ordering::Release);
+            fs::write(&tmp, "bg=#222222\n").unwrap();
+            fs::rename(&tmp, &colors).unwrap();
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+
+            // Delete colors.ini.
+            dirty.store(false, Ordering::Release);
+            wakes.store(0, Ordering::Release);
+            fs::remove_file(&colors).unwrap();
+            assert!(wait_until(Duration::from_secs(2), || {
+                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+            }));
+            assert!(watching.load(Ordering::Acquire));
         }
     }
 }
