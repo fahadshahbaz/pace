@@ -99,6 +99,11 @@ const DAILY_ACTIVITY_SQL: &str = "SELECT date(timestamp, 'unixepoch', 'localtime
      WHERE timestamp >= ?1 \
      GROUP BY day \
      HAVING day >= ?2;";
+const PERSONAL_BESTS_SQL: &str = "SELECT mode, mode_limit, wpm, accuracy FROM (\
+     SELECT mode, mode_limit, wpm, accuracy, \
+     ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
+     FROM test_results \
+     WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;";
 
 impl StatsStore {
     pub fn default_path() -> PathBuf {
@@ -381,8 +386,11 @@ impl StatsStore {
              MAX(accuracy), AVG(accuracy), MAX(consistency), AVG(consistency) \
              FROM test_results WHERE {STANDARD_RESULT_FILTER};"
         );
-        let mut m = conn
-            .query_row(&agg_sql, [], |row| {
+        let mut agg_stmt = conn
+            .prepare_cached(&agg_sql)
+            .map_err(|e| format!("Failed to prepare momentum stats query: {e}"))?;
+        let mut m = agg_stmt
+            .query_row([], |row| {
                 let count: i32 = row.get(0)?;
                 if count == 0 {
                     return Ok(MomentumStats::default());
@@ -408,8 +416,11 @@ impl StatsStore {
               WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 10);"
         );
         if m.total_completed > 0 {
-            let (rw, rr, ra, rc) = conn
-                .query_row(&recent_sql, [], |row| {
+            let mut recent_stmt = conn
+                .prepare_cached(&recent_sql)
+                .map_err(|e| format!("Failed to prepare recent stats query: {e}"))?;
+            let (rw, rr, ra, rc) = recent_stmt
+                .query_row([], |row| {
                     Ok((
                         row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
                         row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
@@ -435,13 +446,7 @@ impl StatsStore {
         let conn = self.require_conn()?;
         let mut map: HashMap<(String, i32), (f64, f64)> = HashMap::new();
         let mut stmt = conn
-            .prepare_cached(
-                "SELECT mode, mode_limit, wpm, accuracy FROM (\
-                 SELECT mode, mode_limit, wpm, accuracy, \
-                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
-                 FROM test_results \
-                 WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;",
-            )
+            .prepare_cached(PERSONAL_BESTS_SQL)
             .map_err(|e| format!("Failed to prepare personal bests query: {e}"))?;
         let rows = stmt
             .query_map(
@@ -1344,15 +1349,8 @@ mod tests {
     fn personal_bests_query_should_use_covering_lang_mods_index() {
         let store = StatsStore::open_memory();
         let conn = store.conn.as_ref().unwrap();
-        let mut stmt = conn
-            .prepare(
-                "EXPLAIN QUERY PLAN SELECT mode, mode_limit, wpm, accuracy FROM (\
-                 SELECT mode, mode_limit, wpm, accuracy, \
-                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
-                 FROM test_results \
-                 WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;",
-            )
-            .unwrap();
+        let explain_sql = format!("EXPLAIN QUERY PLAN {PERSONAL_BESTS_SQL}");
+        let mut stmt = conn.prepare(&explain_sql).unwrap();
         let plans: Vec<String> = stmt
             .query_map(params!["english_200", 0, 0], |r| r.get::<_, String>(3))
             .unwrap()

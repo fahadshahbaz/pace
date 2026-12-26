@@ -559,7 +559,15 @@ pub fn spawn_colors_watcher(
         std::time::Duration::from_millis(250),
         std::time::Duration::from_millis(500),
     ];
-    spawn_colors_watcher_with_delays(path, dirty, watching, move || waker(), REARM_RETRY_DELAYS)
+    spawn_colors_watcher_with_delays(
+        path,
+        dirty,
+        watching,
+        move || waker(),
+        REARM_RETRY_DELAYS,
+        #[cfg(test)]
+        None,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -601,6 +609,7 @@ fn spawn_colors_watcher_with_delays(
     watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
     waker: impl Fn() + Send + 'static,
     retry_delays: &'static [std::time::Duration],
+    #[cfg(test)] rearm_count: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
 ) -> bool {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -739,6 +748,10 @@ fn spawn_colors_watcher_with_delays(
                             // Re-check in case `colors.ini` changed during the recreation gap.
                             dirty.store(true, Ordering::Release);
                             waker();
+                            #[cfg(test)]
+                            if let Some(count) = &rearm_count {
+                                count.fetch_add(1, Ordering::Release);
+                            }
                         }
                         None => break,
                     }
@@ -1168,6 +1181,7 @@ mod tests {
             let dirty = Arc::new(AtomicBool::new(false));
             let watching = Arc::new(AtomicBool::new(false));
             let wakes = Arc::new(AtomicUsize::new(0));
+            let rearms = Arc::new(AtomicUsize::new(0));
             let wakes_clone = Arc::clone(&wakes);
             assert!(spawn_colors_watcher_with_delays(
                 colors.clone(),
@@ -1177,6 +1191,7 @@ mod tests {
                     wakes_clone.fetch_add(1, Ordering::Release);
                 },
                 DELAYS,
+                Some(Arc::clone(&rearms)),
             ));
 
             // Atomic directory swap (simulates stow / Nix home-manager).
@@ -1185,13 +1200,14 @@ mod tests {
             fs::write(&colors, "bg=#222222\n").unwrap();
 
             assert!(wait_until(Duration::from_secs(2), || {
-                dirty.load(Ordering::Acquire) && wakes.load(Ordering::Acquire) > 0
+                rearms.load(Ordering::Acquire) >= 1
+                    && dirty.load(Ordering::Acquire)
+                    && wakes.load(Ordering::Acquire) > 0
             }));
             assert!(watching.load(Ordering::Acquire));
 
-            // Give the re-arm a moment to settle, then clear flags and verify edits in
+            // Re-arm and its post-gap notification have completed; verify edits in
             // the new directory inode still fire.
-            std::thread::sleep(Duration::from_millis(30));
             dirty.store(false, Ordering::Release);
             wakes.store(0, Ordering::Release);
             fs::write(&colors, "bg=#333333\n").unwrap();
@@ -1220,6 +1236,7 @@ mod tests {
             let dirty = Arc::new(AtomicBool::new(false));
             let watching = Arc::new(AtomicBool::new(false));
             let wakes = Arc::new(AtomicUsize::new(0));
+            let rearms = Arc::new(AtomicUsize::new(0));
             let wakes_clone = Arc::clone(&wakes);
             assert!(spawn_colors_watcher_with_delays(
                 colors.clone(),
@@ -1229,6 +1246,7 @@ mod tests {
                     wakes_clone.fetch_add(1, Ordering::Release);
                 },
                 DELAYS,
+                Some(Arc::clone(&rearms)),
             ));
 
             fs::remove_dir_all(&parent).unwrap();
@@ -1239,8 +1257,9 @@ mod tests {
             fs::create_dir_all(&parent).unwrap();
             fs::write(&colors, "bg=#444444\n").unwrap();
 
-            // Wait for re-arm to finish and verify subsequent edits fire.
-            std::thread::sleep(Duration::from_millis(60));
+            assert!(wait_until(Duration::from_secs(2), || {
+                rearms.load(Ordering::Acquire) >= 1
+            }));
             assert!(watching.load(Ordering::Acquire));
             dirty.store(false, Ordering::Release);
             wakes.store(0, Ordering::Release);
@@ -1272,6 +1291,7 @@ mod tests {
                     wakes_clone.fetch_add(1, Ordering::Release);
                 },
                 DELAYS,
+                None,
             ));
 
             fs::remove_dir_all(&parent).unwrap();
@@ -1301,6 +1321,7 @@ mod tests {
                     wakes_clone.fetch_add(1, Ordering::Release);
                 },
                 DELAYS,
+                None,
             ));
 
             // Normal write.
