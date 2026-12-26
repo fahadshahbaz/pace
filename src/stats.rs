@@ -803,14 +803,16 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
              punctuation INTEGER NOT NULL DEFAULT 0,
              numbers INTEGER NOT NULL DEFAULT 0
          );
-         CREATE INDEX IF NOT EXISTS idx_results_mode ON test_results (mode, mode_limit);
-         CREATE INDEX IF NOT EXISTS idx_results_timestamp ON test_results (timestamp);",
+         CREATE INDEX IF NOT EXISTS idx_results_timestamp ON test_results (timestamp);
+         DROP INDEX IF EXISTS idx_results_mode;",
     )?;
     ensure_column_exists(conn, "punctuation", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column_exists(conn, "numbers", "INTEGER NOT NULL DEFAULT 0")?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_results_mode_lang_mods \
-         ON test_results (mode, mode_limit, language, punctuation, numbers);",
+         ON test_results (mode, mode_limit, language, punctuation, numbers);
+         CREATE INDEX IF NOT EXISTS idx_results_lang_mods_mode \
+         ON test_results (language, punctuation, numbers, mode, mode_limit, wpm DESC, accuracy DESC);",
     )?;
     Ok(())
 }
@@ -1327,6 +1329,100 @@ mod tests {
                 false
             ),
             80.0
+        );
+    }
+
+    #[test]
+    fn personal_bests_query_should_use_covering_lang_mods_index() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT mode, mode_limit, wpm, accuracy FROM (\
+                 SELECT mode, mode_limit, wpm, accuracy, \
+                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
+                 FROM test_results \
+                 WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;",
+            )
+            .unwrap();
+        let plans: Vec<String> = stmt
+            .query_map(params!["english_200", 0, 0], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let joined = plans.join(" | ");
+        assert!(
+            joined.contains("idx_results_lang_mods_mode"),
+            "expected new index in plan: {joined}"
+        );
+        assert!(
+            joined.contains("COVERING INDEX"),
+            "expected covering index in plan: {joined}"
+        );
+    }
+
+    #[test]
+    fn migration_should_drop_redundant_index_add_covering_index_and_preserve_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE test_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp INTEGER NOT NULL,
+                mode TEXT NOT NULL,
+                mode_limit INTEGER NOT NULL,
+                language TEXT NOT NULL,
+                wpm REAL NOT NULL,
+                raw_wpm REAL NOT NULL,
+                accuracy REAL NOT NULL,
+                consistency REAL NOT NULL,
+                elapsed_seconds REAL NOT NULL,
+                correct_chars INTEGER NOT NULL,
+                incorrect_chars INTEGER NOT NULL,
+                extra_chars INTEGER NOT NULL,
+                missed_chars INTEGER NOT NULL
+            );
+            CREATE INDEX idx_results_mode ON test_results (mode, mode_limit);
+            CREATE INDEX idx_results_timestamp ON test_results (timestamp);
+            INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars)
+            VALUES (1000, 'words', 25, 'english_200', 88.5, 90.0, 99.0, 82.0, 15.0, 125, 1, 0, 0);",
+        )
+        .unwrap();
+
+        init_schema(&conn).unwrap();
+
+        let row_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM test_results;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(row_count, 1);
+
+        let wpm: f64 = conn
+            .query_row("SELECT wpm FROM test_results;", [], |r| r.get(0))
+            .unwrap();
+        assert!((wpm - 88.5).abs() < 1e-6);
+
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'test_results';")
+            .unwrap();
+        let indexes: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            !indexes.iter().any(|n| n == "idx_results_mode"),
+            "expected idx_results_mode to be dropped: {indexes:?}"
+        );
+        assert!(
+            indexes.iter().any(|n| n == "idx_results_lang_mods_mode"),
+            "expected idx_results_lang_mods_mode to exist: {indexes:?}"
+        );
+        assert!(
+            indexes.iter().any(|n| n == "idx_results_mode_lang_mods"),
+            "expected idx_results_mode_lang_mods to remain: {indexes:?}"
+        );
+        assert!(
+            indexes.iter().any(|n| n == "idx_results_timestamp"),
+            "expected idx_results_timestamp to remain: {indexes:?}"
         );
     }
 }
