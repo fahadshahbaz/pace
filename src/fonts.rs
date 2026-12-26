@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -179,11 +178,7 @@ struct FontRatioCacheEntry {
 }
 
 fn default_font_ratio_cache_path() -> Option<PathBuf> {
-    let base = env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
-    Some(base.join("pace").join("font-ratio.cache"))
+    crate::paths::pace_cache_dir().map(|d| d.join("font-ratio.cache"))
 }
 
 fn file_meta_stamp(path: &Path) -> Option<(u64, u32, u64)> {
@@ -617,7 +612,7 @@ Maple Mono,Maple Mono Light
 
     #[test]
     fn font_ratio_cache_should_round_trip_and_invalidate_on_change() {
-        let dir = env::temp_dir().join(format!("pace-font-cache-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pace-font-cache-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let font_file = dir.join("fake.ttf");

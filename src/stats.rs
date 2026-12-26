@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -103,12 +102,7 @@ const DAILY_ACTIVITY_SQL: &str = "SELECT date(timestamp, 'unixepoch', 'localtime
 
 impl StatsStore {
     pub fn default_path() -> PathBuf {
-        let base = env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-            .unwrap_or_else(|| PathBuf::from("."));
-        base.join("pace").join("pace.db")
+        crate::paths::pace_data_dir().join("pace.db")
     }
 
     pub fn open_default() -> Self {
@@ -667,11 +661,7 @@ impl StatsStore {
 
     pub fn export_csv(&self) -> Result<(PathBuf, usize), String> {
         self.require_conn()?;
-        let dl_dir = env::var_os("XDG_DOWNLOAD_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
-            .unwrap_or_else(|| PathBuf::from("."));
+        let dl_dir = crate::paths::downloads_dir().unwrap_or_else(|| PathBuf::from("."));
         fs::create_dir_all(&dl_dir).map_err(|e| {
             format!(
                 "Failed to create export directory {}: {e}",
@@ -921,6 +911,7 @@ pub fn format_local_timestamp(unix_secs: i64, fmt: &str) -> String {
 mod tests {
     use super::*;
     use crate::engine::TestMode;
+    use std::env;
     use std::time::{Duration, Instant};
 
     #[test]

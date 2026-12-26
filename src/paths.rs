@@ -1,0 +1,122 @@
+use std::env;
+use std::ffi::OsStr;
+use std::path::PathBuf;
+
+fn resolve_xdg_dir(
+    xdg_val: Option<&OsStr>,
+    home_val: Option<&OsStr>,
+    fallback_rel: &str,
+) -> Option<PathBuf> {
+    if let Some(val) = xdg_val
+        && !val.is_empty()
+    {
+        let path = PathBuf::from(val);
+        if path.is_absolute() {
+            return Some(path);
+        }
+    }
+    home_val
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(fallback_rel))
+}
+
+fn xdg_dir_from_env(var: &str, fallback_rel: &str) -> Option<PathBuf> {
+    let xdg = env::var_os(var);
+    let home = env::var_os("HOME");
+    resolve_xdg_dir(xdg.as_deref(), home.as_deref(), fallback_rel)
+}
+
+pub fn config_dir() -> Option<PathBuf> {
+    xdg_dir_from_env("XDG_CONFIG_HOME", ".config")
+}
+
+pub fn data_dir() -> Option<PathBuf> {
+    xdg_dir_from_env("XDG_DATA_HOME", ".local/share")
+}
+
+pub fn cache_dir() -> Option<PathBuf> {
+    xdg_dir_from_env("XDG_CACHE_HOME", ".cache")
+}
+
+pub fn downloads_dir() -> Option<PathBuf> {
+    xdg_dir_from_env("XDG_DOWNLOAD_DIR", "Downloads")
+}
+
+pub fn pace_config_dir() -> PathBuf {
+    config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("pace")
+}
+
+pub fn pace_data_dir() -> PathBuf {
+    data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("pace")
+}
+
+pub fn pace_cache_dir() -> Option<PathBuf> {
+    cache_dir().map(|d| d.join("pace"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_xdg_dir_should_fall_back_to_home_when_unset() {
+        let home = OsStr::new("/home/alice");
+        assert_eq!(
+            resolve_xdg_dir(None, Some(home), ".config"),
+            Some(PathBuf::from("/home/alice/.config"))
+        );
+        assert_eq!(
+            resolve_xdg_dir(None, Some(home), ".local/share"),
+            Some(PathBuf::from("/home/alice/.local/share"))
+        );
+        assert_eq!(
+            resolve_xdg_dir(None, Some(home), ".cache"),
+            Some(PathBuf::from("/home/alice/.cache"))
+        );
+        assert_eq!(
+            resolve_xdg_dir(None, Some(home), "Downloads"),
+            Some(PathBuf::from("/home/alice/Downloads"))
+        );
+    }
+
+    #[test]
+    fn resolve_xdg_dir_should_return_none_when_both_unset_or_home_empty() {
+        assert_eq!(resolve_xdg_dir(None, None, ".config"), None);
+        assert_eq!(resolve_xdg_dir(None, Some(OsStr::new("")), ".config"), None);
+    }
+
+    #[test]
+    fn resolve_xdg_dir_should_use_absolute_xdg_override() {
+        let custom = OsStr::new("/custom/xdg");
+        let home = OsStr::new("/home/alice");
+        assert_eq!(
+            resolve_xdg_dir(Some(custom), Some(home), ".config"),
+            Some(PathBuf::from("/custom/xdg"))
+        );
+        assert_eq!(
+            resolve_xdg_dir(Some(custom), None, ".cache"),
+            Some(PathBuf::from("/custom/xdg"))
+        );
+    }
+
+    #[test]
+    fn resolve_xdg_dir_should_ignore_empty_and_relative_xdg_values() {
+        let home = OsStr::new("/home/alice");
+        for bad in ["", "relative/dir", "./config", "../data"] {
+            assert_eq!(
+                resolve_xdg_dir(Some(OsStr::new(bad)), Some(home), ".config"),
+                Some(PathBuf::from("/home/alice/.config")),
+                "expected fallback for invalid XDG value: {bad:?}"
+            );
+            assert_eq!(
+                resolve_xdg_dir(Some(OsStr::new(bad)), None, ".config"),
+                None,
+                "expected None when HOME unset and XDG invalid: {bad:?}"
+            );
+        }
+    }
+}

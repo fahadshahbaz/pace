@@ -894,11 +894,7 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
         .map_err(|e| format!("failed to replace {}: {e}", exe_path.display()))?;
     stage_guard.disarm();
 
-    let data_dir = env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    if let Some(data) = data_dir {
+    if let Some(data) = crate::paths::data_dir() {
         install_desktop_entry(
             &tmp_dir.path().join("pace.desktop"),
             &data.join("applications/pace.desktop"),

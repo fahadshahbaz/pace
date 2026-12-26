@@ -8,6 +8,7 @@ mod icons;
 mod justify;
 mod motion;
 mod palette;
+mod paths;
 mod settings;
 mod sound;
 mod stats;

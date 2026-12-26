@@ -1,4 +1,3 @@
-use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -238,12 +237,7 @@ pub struct Config {
 
 impl Config {
     pub fn default_path() -> PathBuf {
-        let base = env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .unwrap_or_else(|| PathBuf::from("."));
-        base.join("pace").join("config.ini")
+        crate::paths::pace_config_dir().join("config.ini")
     }
 
     pub fn colors_path(&self) -> PathBuf {
@@ -624,6 +618,7 @@ fn parse_bool(s: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     #[test]
     fn parse_ini_should_match_pace_format() {
