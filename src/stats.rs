@@ -95,6 +95,11 @@ pub struct StatsStore {
 const STANDARD_RESULT_FILTER: &str =
     "((mode = 'words' AND mode_limit >= 10) OR (mode = 'time' AND mode_limit >= 15))";
 const ACTIVITY_TZ_BUFFER_SECS: i64 = 2 * 86_400;
+const DAILY_ACTIVITY_SQL: &str = "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
+     FROM test_results \
+     WHERE timestamp >= ?1 \
+     GROUP BY day \
+     HAVING day >= ?2;";
 
 impl StatsStore {
     pub fn default_path() -> PathBuf {
@@ -345,24 +350,28 @@ impl StatsStore {
 
     pub fn detailed_overview(&self) -> Result<DetailedOverview, String> {
         let conn = self.require_conn()?;
-        let mut o = conn
-            .query_row(
+        let mut overview_stmt = conn
+            .prepare_cached(
                 "SELECT COUNT(*), SUM(elapsed_seconds), SUM(correct_chars) FROM test_results;",
-                [],
-                |row| {
-                    Ok(DetailedOverview {
-                        total_tests: row.get::<_, i32>(0)?,
-                        total_time_secs: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-                        total_words_typed: row.get::<_, Option<i64>>(2)?.unwrap_or(0) / 5,
-                        ..DetailedOverview::default()
-                    })
-                },
             )
+            .map_err(|e| format!("Failed to prepare overview stats query: {e}"))?;
+        let mut o = overview_stmt
+            .query_row([], |row| {
+                Ok(DetailedOverview {
+                    total_tests: row.get::<_, i32>(0)?,
+                    total_time_secs: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                    total_words_typed: row.get::<_, Option<i64>>(2)?.unwrap_or(0) / 5,
+                    ..DetailedOverview::default()
+                })
+            })
             .map_err(|e| format!("Failed to read overview stats: {e}"))?;
         let best_wpm_sql =
             format!("SELECT MAX(wpm) FROM test_results WHERE {STANDARD_RESULT_FILTER};");
-        o.best_wpm = conn
-            .query_row(&best_wpm_sql, [], |row| row.get::<_, Option<f64>>(0))
+        let mut best_stmt = conn
+            .prepare_cached(&best_wpm_sql)
+            .map_err(|e| format!("Failed to prepare best WPM query: {e}"))?;
+        o.best_wpm = best_stmt
+            .query_row([], |row| row.get::<_, Option<f64>>(0))
             .map_err(|e| format!("Failed to read best WPM: {e}"))?
             .unwrap_or(0.0);
         let (cur, best) = self.calculate_streaks()?;
@@ -432,7 +441,7 @@ impl StatsStore {
         let conn = self.require_conn()?;
         let mut map: HashMap<(String, i32), (f64, f64)> = HashMap::new();
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT mode, mode_limit, wpm, accuracy FROM (\
                  SELECT mode, mode_limit, wpm, accuracy, \
                  ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
@@ -510,9 +519,12 @@ impl StatsStore {
             ),
         };
 
+        let mut count_stmt = conn
+            .prepare_cached(count_sql)
+            .map_err(|e| format!("Failed to prepare history count query: {e}"))?;
         let total: i32 = match filtered_mode {
-            Some(m) => conn.query_row(count_sql, [m], |r| r.get(0)),
-            None => conn.query_row(count_sql, [], |r| r.get(0)),
+            Some(m) => count_stmt.query_row([m], |r| r.get(0)),
+            None => count_stmt.query_row([], |r| r.get(0)),
         }
         .map_err(|e| format!("Failed to count test history: {e}"))?;
 
@@ -534,7 +546,7 @@ impl StatsStore {
 
         let mut list = Vec::new();
         let mut stmt = conn
-            .prepare(query_sql)
+            .prepare_cached(query_sql)
             .map_err(|e| format!("Failed to prepare history query: {e}"))?;
         let rows = match filtered_mode {
             Some(m) => stmt.query_map(params![m, limit as i64, offset as i64], mapper),
@@ -565,12 +577,7 @@ impl StatsStore {
         let mut counts: HashMap<String, i32> = HashMap::new();
         let mut period_total = 0;
         let mut stmt = conn
-            .prepare(
-                "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
-                 FROM test_results \
-                 WHERE timestamp >= ?1 AND date(timestamp, 'unixepoch', 'localtime') >= ?2 \
-                 GROUP BY day;",
-            )
+            .prepare_cached(DAILY_ACTIVITY_SQL)
             .map_err(|e| format!("Failed to prepare activity query: {e}"))?;
         let rows = stmt
             .query_map(params![min_ts, start_str], |r| {
@@ -607,7 +614,7 @@ impl StatsStore {
         let conn = self.require_conn()?;
         let mut day_nums = Vec::new();
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT DISTINCT date(timestamp, 'unixepoch', 'localtime') AS day \
                  FROM test_results ORDER BY day ASC;",
             )
@@ -694,7 +701,7 @@ impl StatsStore {
 
             let mut count = 0usize;
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT id, timestamp, mode, mode_limit, language, punctuation, numbers, \
                      wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, \
                      incorrect_chars, extra_chars, missed_chars FROM test_results ORDER BY id ASC;",
@@ -979,7 +986,11 @@ mod tests {
             start_str
         );
 
-        for stamp in [last_sec_before_grid, first_sec_of_grid] {
+        for stamp in [
+            grid_start * 86_400 - ACTIVITY_TZ_BUFFER_SECS - 1,
+            last_sec_before_grid,
+            first_sec_of_grid,
+        ] {
             conn.execute(
                 "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
                  VALUES (?1, 'words', 25, 'english_200', 70.0, 72.0, 98.0, 80.0, 20.0, 100, 2, 0, 0, 0, 0);",
@@ -993,16 +1004,22 @@ mod tests {
         assert_eq!(activity[0].date_str, start_str);
         assert_eq!(activity[0].count, 1);
 
+        let explain_sql = format!("EXPLAIN QUERY PLAN {DAILY_ACTIVITY_SQL}");
         let plan: String = conn
             .query_row(
-                "EXPLAIN QUERY PLAN SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) FROM test_results WHERE timestamp >= ?1 AND date(timestamp, 'unixepoch', 'localtime') >= ?2 GROUP BY day;",
-                params![grid_start * 86_400 - 2 * 86_400, start_str],
+                &explain_sql,
+                params![grid_start * 86_400 - ACTIVITY_TZ_BUFFER_SECS, start_str],
                 |r| r.get(3),
             )
             .unwrap();
         assert!(
             plan.contains("idx_results_timestamp"),
             "expected timestamp index in plan: {plan}"
+        );
+        assert_eq!(
+            DAILY_ACTIVITY_SQL.matches("date(timestamp").count(),
+            1,
+            "expected single local date evaluation per row"
         );
     }
 
