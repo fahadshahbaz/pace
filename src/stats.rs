@@ -502,7 +502,7 @@ impl StatsStore {
     ) -> Result<(Vec<TestResultItem>, i32), String> {
         let conn = self.require_conn()?;
         let (count_sql, query_sql, filtered_mode) = match filter_mode {
-            "words" | "time" => (
+            "words" | "time" | "zen" => (
                 "SELECT COUNT(*) FROM test_results WHERE mode = ?1;",
                 "SELECT timestamp, mode, mode_limit, wpm, raw_wpm, accuracy, consistency, \
                  correct_chars, incorrect_chars, extra_chars, missed_chars \
@@ -947,6 +947,29 @@ mod tests {
         assert!(!second.is_pb);
         assert!((second.prev_best_wpm - engine.net_wpm()).abs() < 1e-6);
         assert_eq!(store.detailed_overview().unwrap().total_tests, 2);
+    }
+
+    #[test]
+    fn filtered_results_should_include_and_filter_zen_mode() {
+        let store = StatsStore::open_memory();
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Zen, 0);
+        let t0 = Instant::now();
+        for s in 0..16u64 {
+            for i in 0..5u64 {
+                engine.handle_key_at('a', t0 + Duration::from_millis(s * 1000 + i * 180));
+            }
+            engine.tick_at(t0 + Duration::from_secs(s + 1));
+        }
+        assert!(engine.finish_zen_at(t0 + Duration::from_secs(16)));
+        assert_eq!(engine.zen_invalid_reason(), None);
+
+        let rec = store.record_result(&engine).unwrap();
+        assert!(rec.is_pb);
+        let (zen_rows, total) = store.filtered_results("zen", 10, 0).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(zen_rows[0].mode, "zen");
+        assert_eq!(zen_rows[0].mode_limit, 0);
     }
 
     #[test]

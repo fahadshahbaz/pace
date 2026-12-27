@@ -484,7 +484,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     }
 
     let mut filter_pills = row().gap(4.0).items_center();
-    for mode in ["all", "words", "time"] {
+    for mode in ["all", "words", "time", "zen"] {
         let active = s.history_filter == mode;
         let m = mode;
         filter_pills = filter_pills.child(
@@ -578,10 +578,10 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     } else {
         for (idx, item) in snap.history.iter().enumerate() {
-            let mode_str = if item.mode == "words" {
-                format!("words {}", item.mode_limit)
-            } else {
-                format!("time {}s", item.mode_limit)
+            let mode_str = match item.mode.as_str() {
+                "words" => format!("words {}", item.mode_limit),
+                "zen" => "zen".to_owned(),
+                _ => format!("time {}s", item.mode_limit),
             };
             let chars_str = format!(
                 "{}/{}/{}/{}",

@@ -633,7 +633,15 @@ impl AppState {
     fn show_results(&mut self, tx: &mut Tx) {
         self.last_result_is_pb = false;
         self.last_result_pb_ref = 0.0;
-        if !self.engine.is_practice && self.engine.mode != TestMode::Zen {
+        let should_save = if self.engine.is_practice {
+            false
+        } else if let Some(reason) = self.engine.zen_invalid_reason() {
+            self.set_toast(format!("Test invalid - {reason}"), ToastKind::Info, tx);
+            false
+        } else {
+            true
+        };
+        if should_save {
             match self.stats.record_result(&self.engine) {
                 Ok(recorded) => {
                     self.last_result_is_pb = recorded.is_pb;

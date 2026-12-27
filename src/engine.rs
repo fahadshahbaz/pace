@@ -1481,6 +1481,26 @@ impl Engine {
         bd
     }
 
+    /// Returns why a completed Zen result should not be saved (`None` means valid to save).
+    pub fn zen_invalid_reason(&self) -> Option<&'static str> {
+        if self.mode != TestMode::Zen {
+            return None;
+        }
+        if self.elapsed_seconds() < 15.0 {
+            return Some("too short");
+        }
+        if self.raw_per_second.iter().rev().take(5).all(|&w| w == 0.0) {
+            return Some("AFK detected");
+        }
+        if !(0.0..=350.0).contains(&self.net_wpm()) {
+            return Some("wpm");
+        }
+        if !(0.0..=350.0).contains(&self.raw_wpm()) {
+            return Some("raw");
+        }
+        None
+    }
+
     pub fn timeline(&self) -> &[TimelineSample] {
         &self.timeline
     }
@@ -1708,6 +1728,48 @@ mod tests {
         long_pause.handle_key_at('!', t1 + Duration::from_secs(1));
         assert!(long_pause.finish_zen_at(t1 + Duration::from_secs(8)));
         assert!((long_pause.elapsed_seconds() - 8.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zen_invalid_reason_should_match_duration_afk_and_wpm_rules() {
+        let mut short = Engine::with_seed("english_200", 1);
+        short.reset(TestMode::Zen, 0);
+        let t0 = Instant::now();
+        for c in "hello".chars() {
+            short.handle_key_at(c, t0);
+        }
+        short.handle_key_at('!', t0 + Duration::from_secs(14));
+        assert!(short.finish_zen_at(t0 + Duration::from_secs(14)));
+        assert_eq!(short.zen_invalid_reason(), Some("too short"));
+
+        // 16s session with steady typing is valid.
+        let mut valid = Engine::with_seed("english_200", 1);
+        valid.reset(TestMode::Zen, 0);
+        let t1 = Instant::now();
+        for s in 0..16u64 {
+            for i in 0..5u64 {
+                valid.handle_key_at('a', t1 + Duration::from_millis(s * 1000 + i * 180));
+            }
+            valid.tick_at(t1 + Duration::from_secs(s + 1));
+        }
+        assert!(valid.finish_zen_at(t1 + Duration::from_secs(16)));
+        assert_eq!(valid.zen_invalid_reason(), None);
+
+        // 16s session ending in 7s idle pause fails AFK check.
+        let mut afk = Engine::with_seed("english_200", 1);
+        afk.reset(TestMode::Zen, 0);
+        let t2 = Instant::now();
+        for s in 0..9u64 {
+            for i in 0..5u64 {
+                afk.handle_key_at('a', t2 + Duration::from_millis(s * 1000 + i * 180));
+            }
+            afk.tick_at(t2 + Duration::from_secs(s + 1));
+        }
+        for s in 9..16u64 {
+            afk.tick_at(t2 + Duration::from_secs(s + 1));
+        }
+        assert!(afk.finish_zen_at(t2 + Duration::from_secs(16)));
+        assert_eq!(afk.zen_invalid_reason(), Some("AFK detected"));
     }
 
     #[test]
