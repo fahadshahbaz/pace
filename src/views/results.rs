@@ -128,6 +128,12 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             theme,
         ));
 
+    let repeat_disabled = s.engine.mode == TestMode::Zen;
+    let repeat_tip = if repeat_disabled {
+        "repeat disabled in zen"
+    } else {
+        "repeat test  ·  enter"
+    };
     let has_errors = !err_words.is_empty();
     let practice_tip = if has_errors {
         "practice missed words  ·  p"
@@ -158,11 +164,15 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         "btn-repeat",
                         &icons::ROTATE_CW,
                         17.0,
-                        "repeat test  ·  enter",
-                        false,
+                        repeat_tip,
+                        repeat_disabled,
                         theme,
                     )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| s.repeat_test(tx)),
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
+                        if s.engine.mode != TestMode::Zen {
+                            s.repeat_test(tx);
+                        }
+                    }),
                 )
                 .child(
                     result_icon_btn(

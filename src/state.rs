@@ -671,6 +671,9 @@ impl AppState {
     }
 
     pub fn repeat_test(&mut self, tx: &mut Tx) {
+        if self.engine.mode == TestMode::Zen {
+            return;
+        }
         self.engine.repeat();
         self.page = Page::Typing;
         self.refresh_layout();

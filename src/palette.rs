@@ -167,6 +167,7 @@ impl CommandItem {
     pub fn is_available_in(&self, ctx: ActiveContext<'_>) -> bool {
         match &self.action {
             CommandAction::SetTextAlign(_) => ctx.engine.mode != TestMode::Zen,
+            CommandAction::RepeatTest => ctx.engine.mode != TestMode::Zen,
             _ => true,
         }
     }
@@ -1442,5 +1443,31 @@ mod tests {
 
         engine.reset(TestMode::Zen, 0);
         assert!(!has_align(&cfg, &engine));
+    }
+
+    #[test]
+    fn repeat_test_command_should_be_hidden_in_zen_mode() {
+        let cmds = build_commands(&[], None);
+        let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from("/tmp/p.ini"));
+        let mut engine = crate::engine::Engine::with_seed("english_200", 1);
+
+        let has_repeat = |e: &crate::engine::Engine| {
+            let ctx = ActiveContext {
+                active_theme_id: "monochrome",
+                config: &cfg,
+                engine: e,
+                sound_pack: "off",
+                sound_volume: 0.5,
+            };
+            filtered_command_indices_for(&cmds, "repeat", ctx)
+                .into_iter()
+                .any(|i| matches!(cmds[i].action, CommandAction::RepeatTest))
+        };
+
+        engine.reset(TestMode::Words, 25);
+        assert!(has_repeat(&engine));
+
+        engine.reset(TestMode::Zen, 0);
+        assert!(!has_repeat(&engine));
     }
 }

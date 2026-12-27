@@ -347,7 +347,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if s.page == Page::Results {
         return match &ev.key {
-            Key::Enter => {
+            Key::Enter if s.engine.mode != crate::engine::TestMode::Zen => {
                 s.repeat_test(tx);
                 true
             }

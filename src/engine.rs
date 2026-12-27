@@ -915,6 +915,8 @@ impl Engine {
     }
 
     pub fn finish_zen_at(&mut self, now: Instant) -> bool {
+        const ZEN_AFK_TRIM_SECS: u64 = 7;
+
         if self.mode != TestMode::Zen || self.state != EngineState::Running {
             return false;
         }
@@ -930,7 +932,57 @@ impl Engine {
             cur.completed = true;
             self.current_word_index += 1;
         }
-        self.finish_test_at(now);
+        // Match Monkeytype: trim trailing pause before Shift+Enter when under 7s,
+        // and cap timeline boundaries to that adjusted end (tail bucket only >= 0.5s).
+        let adjusted_end = match self.last_keystroke {
+            Some(last)
+                if now.saturating_duration_since(last) < Duration::from_secs(ZEN_AFK_TRIM_SECS) =>
+            {
+                last
+            }
+            _ => now,
+        };
+        self.end_time = Some(adjusted_end);
+        self.state = EngineState::Completed;
+
+        let elapsed = self.elapsed_seconds_at(adjusted_end);
+        let full_secs = elapsed.floor() as usize;
+        let tail = elapsed - full_secs as f64;
+        if tail >= 0.5 {
+            let tail_len = full_secs + 1;
+            if self.last_sampled_second > full_secs {
+                self.timeline.truncate(tail_len);
+                self.raw_per_second.truncate(tail_len);
+                if let Some(raw_slot) = self.raw_per_second.get_mut(full_secs) {
+                    let est_chars = (*raw_slot / 12.0).round();
+                    *raw_slot = Self::calculate_wpm(est_chars, tail).round();
+                }
+                let wpm = self.net_wpm_at(adjusted_end);
+                let raw_wpm = self.raw_wpm_at(adjusted_end);
+                if let Some(sample) = self.timeline.get_mut(full_secs) {
+                    sample.wpm = wpm;
+                    sample.raw_wpm = raw_wpm;
+                }
+                self.last_sampled_second = tail_len;
+                self.chars_in_current_second = 0;
+                self.errors_in_current_second = 0;
+            } else {
+                let interval = (elapsed - self.last_sampled_second as f64).max(0.1);
+                self.record_timeline_sample(tail_len, interval, adjusted_end);
+                self.last_sampled_second = tail_len;
+            }
+        } else if self.last_sampled_second >= full_secs {
+            self.timeline.truncate(full_secs);
+            self.raw_per_second.truncate(full_secs);
+            self.last_sampled_second = full_secs;
+            self.chars_in_current_second = 0;
+            self.errors_in_current_second = 0;
+        } else {
+            let interval = (elapsed - self.last_sampled_second as f64).max(0.1);
+            self.record_timeline_sample(full_secs, interval, adjusted_end);
+            self.last_sampled_second = full_secs;
+        }
+        self.text_version += 1;
         true
     }
 
@@ -960,7 +1012,7 @@ impl Engine {
             return true;
         }
         if self.mode == TestMode::Zen {
-            return self.handle_zen_backspace(ctrl);
+            return self.handle_zen_backspace(ctrl, now);
         }
         if self.confidence_mode == ConfidenceMode::Max {
             return false;
@@ -1018,11 +1070,12 @@ impl Engine {
         false
     }
 
-    fn handle_zen_backspace(&mut self, ctrl: bool) -> bool {
+    fn handle_zen_backspace(&mut self, ctrl: bool, now: Instant) -> bool {
         let idx = self.current_word_index;
         if idx >= self.words.len() {
             return false;
         }
+        self.last_keystroke = Some(now);
         if !self.words[idx].typed.is_empty() {
             if ctrl {
                 let item = self.words[idx].clone();
@@ -1572,7 +1625,81 @@ mod tests {
         assert_eq!(bd.missed, 0);
         assert!(engine.error_words().is_empty());
         assert_eq!(engine.correct_word_chars(), 11); // "hello" + ' ' + "world" (no trailing space)
-        assert!(engine.net_wpm() > 0.0);
+        // Last keystroke was backspace at 1000ms; 1000ms pause before Shift+Enter is trimmed.
+        assert!((engine.elapsed_seconds() - 1.0).abs() < 1e-6);
+        assert!((engine.net_wpm() - engine.raw_wpm()).abs() < 1e-6);
+        assert!((engine.net_wpm() - 132.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zen_mode_should_trim_pause_under_7s_and_rescale_tail_bucket() {
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Zen, 0);
+        let t0 = Instant::now();
+
+        // 5 chars in first second (60 WPM raw).
+        for (i, c) in "hello".chars().enumerate() {
+            engine.handle_key_at(c, t0 + Duration::from_millis(i as u64 * 180));
+        }
+        engine.tick_at(t0 + Duration::from_secs(1));
+
+        // 5 chars in second second (60 WPM raw).
+        engine.handle_key_at(' ', t0 + Duration::from_millis(1050));
+        for (i, c) in "worl".chars().enumerate() {
+            engine.handle_key_at(c, t0 + Duration::from_millis(1200 + i as u64 * 180));
+        }
+        engine.tick_at(t0 + Duration::from_secs(2));
+
+        // 3 chars in (2.0s, 2.6s], then pause 3s while ticks keep firing.
+        engine.handle_key_at('d', t0 + Duration::from_millis(2100));
+        engine.handle_key_at(' ', t0 + Duration::from_millis(2350));
+        engine.handle_key_at('a', t0 + Duration::from_millis(2600));
+        engine.tick_at(t0 + Duration::from_secs(3));
+        engine.tick_at(t0 + Duration::from_secs(4));
+        engine.tick_at(t0 + Duration::from_secs(5));
+
+        assert!(engine.finish_zen_at(t0 + Duration::from_millis(5600)));
+        assert!((engine.elapsed_seconds() - 2.6).abs() < 1e-6);
+        assert_eq!(engine.timeline().len(), 3);
+        assert_eq!(engine.raw_per_second.len(), 3);
+        // 3 chars over 0.6s tail = 60 WPM raw (same pace as first two seconds).
+        assert_eq!(engine.raw_per_second[2], 60.0);
+        assert_eq!(engine.consistency(), 100.0);
+        assert!((engine.net_wpm() - engine.raw_wpm()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zen_mode_should_drop_sub_half_second_tail_and_keep_pause_at_or_over_7s() {
+        // Sub-0.5s tail after trailing pause trim is dropped.
+        let mut short_tail = Engine::with_seed("english_200", 1);
+        short_tail.reset(TestMode::Zen, 0);
+        let t0 = Instant::now();
+        for c in "hello".chars() {
+            short_tail.handle_key_at(c, t0 + Duration::from_millis(500));
+        }
+        short_tail.tick_at(t0 + Duration::from_secs(1));
+        for c in "world".chars() {
+            short_tail.handle_key_at(c, t0 + Duration::from_millis(1600));
+        }
+        short_tail.tick_at(t0 + Duration::from_secs(2));
+        short_tail.handle_key_at('x', t0 + Duration::from_millis(2700));
+        short_tail.tick_at(t0 + Duration::from_secs(3));
+        short_tail.tick_at(t0 + Duration::from_secs(4));
+        // Last key at 2.2s -> full_secs=2, tail=0.2 < 0.5 -> drop bucket 3 & 4.
+        assert!(short_tail.finish_zen_at(t0 + Duration::from_millis(4500)));
+        assert!((short_tail.elapsed_seconds() - 2.2).abs() < 1e-6);
+        assert_eq!(short_tail.timeline().len(), 2);
+
+        // Pause >= 7s is NOT trimmed (matches Monkeytype AFK threshold).
+        let mut long_pause = Engine::with_seed("english_200", 1);
+        long_pause.reset(TestMode::Zen, 0);
+        let t1 = Instant::now();
+        for c in "hello".chars() {
+            long_pause.handle_key_at(c, t1);
+        }
+        long_pause.handle_key_at('!', t1 + Duration::from_secs(1));
+        assert!(long_pause.finish_zen_at(t1 + Duration::from_secs(8)));
+        assert!((long_pause.elapsed_seconds() - 8.0).abs() < 1e-6);
     }
 
     #[test]
