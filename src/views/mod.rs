@@ -653,6 +653,36 @@ mod tests {
     }
 
     #[test]
+    fn layout_cache_zen_mode_should_force_left_wrap_and_keep_caret_room() {
+        let mut engine = Engine::with_seed("english_200", 7);
+        engine.reset(TestMode::Zen, 0);
+        let font_size = 42u32;
+        let ratio = 0.60_f32;
+        let arena_w = 1250.0_f32;
+        let char_w = font_size as f32 * ratio;
+
+        for ch in "This is a very UX and not easy on eyes so please ".chars() {
+            engine.handle_key(ch);
+        }
+        let mut cache = LayoutCache::default();
+        cache.ensure(&engine, font_size, arena_w, TextAlign::Justify, ratio);
+        assert!(
+            cache.lines.len() >= 2,
+            "zen mode should wrap before shrinking past the right margin"
+        );
+        for (idx, line) in cache.lines.iter().enumerate() {
+            assert_eq!(line.start_word, cache.lines[idx].start_word);
+            assert_eq!(cache.line_x(line, TextAlign::Center, 4.0), 4.0);
+            assert_eq!(cache.justify_space_add(line, idx, TextAlign::Justify), 0.0);
+            let block_caret_right = 4.0 + line.width + char_w + 1.0;
+            assert!(
+                block_caret_right < arena_w,
+                "line {idx} block caret right edge {block_caret_right} must stay inside arena {arena_w}"
+            );
+        }
+    }
+
+    #[test]
     fn format_result_time_should_format_seconds_and_minutes() {
         assert_eq!(format_result_time(45), "45s");
         assert_eq!(format_result_time(60), "60s");

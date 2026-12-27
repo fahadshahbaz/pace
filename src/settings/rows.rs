@@ -145,6 +145,7 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn align_row(&self) -> El {
+        let enabled = self.s.config.mode != TestMode::Zen;
         let lbl = match self.s.config.text_align {
             TextAlign::Left => "Left",
             TextAlign::Center => "Center",

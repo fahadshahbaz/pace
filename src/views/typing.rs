@@ -273,7 +273,9 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let is_failed = s.engine.state == EngineState::Failed;
 
     let remaining_space = arena_w - cache.max_line_w;
-    let effective_margin = if remaining_space > 0.0 && cache.max_line_w > 0.0 {
+    let effective_margin = if s.engine.mode == TestMode::Zen {
+        4.0
+    } else if remaining_space > 0.0 && cache.max_line_w > 0.0 {
         (remaining_space / 2.0).floor().max(4.0)
     } else {
         4.0

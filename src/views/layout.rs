@@ -1,5 +1,5 @@
 use crate::config::{TestWidth, TextAlign};
-use crate::engine::Engine;
+use crate::engine::{Engine, TestMode};
 
 #[derive(Clone, Debug)]
 pub struct CanvasLine {
@@ -19,6 +19,7 @@ pub struct LayoutCache {
     font_size: u32,
     char_width_milli: u32,
     text_align: Option<TextAlign>,
+    force_left: bool,
     pub lines: Vec<CanvasLine>,
     pub word_to_line: Vec<usize>,
     pub max_line_w: f32,
@@ -45,11 +46,13 @@ impl LayoutCache {
         ratio_milli: u32,
         align: TextAlign,
     ) -> bool {
+        let force_left = engine.mode == TestMode::Zen;
         self.layout_version == engine.layout_version
             && (self.available_width - avail).abs() < 1.0
             && self.font_size == font_size
             && self.char_width_milli == ratio_milli
             && self.text_align == Some(align)
+            && self.force_left == force_left
             && self.word_to_line.len() == engine.words.len()
             && !self.lines.is_empty()
     }
@@ -89,6 +92,7 @@ impl LayoutCache {
         self.font_size = font_size;
         self.char_width_milli = ratio_milli;
         self.text_align = Some(align);
+        self.force_left = engine.mode == TestMode::Zen;
         self.char_width = char_width;
         self.line_height = line_height;
         self.line_spacing = line_spacing;
@@ -99,7 +103,7 @@ impl LayoutCache {
         self.word_to_line.resize(engine.words.len(), 0);
         self.max_line_w = 0.0;
 
-        if align == TextAlign::Justify {
+        if align == TextAlign::Justify && !self.force_left {
             let target_w = avail.floor();
             let widths: Vec<f32> = engine
                 .words
@@ -163,6 +167,9 @@ impl LayoutCache {
     }
 
     pub fn line_x(&self, line: &CanvasLine, align: TextAlign, effective_margin: f32) -> f32 {
+        if self.force_left {
+            return effective_margin;
+        }
         let diff = self.max_line_w - line.width;
         match align {
             TextAlign::Center if diff > 0.0 => (effective_margin + diff / 2.0).floor(),
@@ -172,7 +179,7 @@ impl LayoutCache {
     }
 
     pub fn justify_space_add(&self, line: &CanvasLine, line_idx: usize, align: TextAlign) -> f32 {
-        if align != TextAlign::Justify || line_idx + 1 >= self.lines.len() {
+        if self.force_left || align != TextAlign::Justify || line_idx + 1 >= self.lines.len() {
             return 0.0;
         }
         let num_spaces = line.end_word.saturating_sub(line.start_word);
