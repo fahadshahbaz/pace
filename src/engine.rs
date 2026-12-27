@@ -1452,6 +1452,14 @@ impl Engine {
     }
 
     pub fn character_breakdown(&self) -> CharacterBreakdown {
+        if self.mode == TestMode::Zen {
+            return CharacterBreakdown {
+                correct: self.correct_word_chars(),
+                incorrect: 0,
+                extra: 0,
+                missed: 0,
+            };
+        }
         let mut bd = CharacterBreakdown::default();
         for item in &self.words {
             if !item.completed && item.typed.is_empty() {
@@ -1619,7 +1627,7 @@ mod tests {
         assert_eq!(engine.current_word_index, 2);
         assert_eq!(engine.accuracy(), 100.0);
         let bd = engine.character_breakdown();
-        assert_eq!(bd.correct, 10);
+        assert_eq!(bd.correct, 11);
         assert_eq!(bd.incorrect, 0);
         assert_eq!(bd.extra, 0);
         assert_eq!(bd.missed, 0);
