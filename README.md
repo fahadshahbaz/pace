@@ -100,7 +100,9 @@ Pace uses the same paths as `pace-vala`, so existing configs and test history ca
 
 ### Custom Colors (`colors.ini`)
 
-Create `~/.config/pace/colors.ini` (or `$XDG_CONFIG_HOME/pace/colors.ini`) to override the built-in theme without modifying `config.ini` (useful for wallpaper theming tools like `matugen`, `wallust`, `pywal`, or Noctalia). Pace checks the file every second and live-reloads changes as the `Custom` theme with no restart needed; missing files, omitted keys, or invalid values fall back to your selected built-in theme.
+Create `~/.config/pace/colors.ini` (or `$XDG_CONFIG_HOME/pace/colors.ini`) to override the built-in theme without modifying `config.ini` (useful for wallpaper theming tools like `matugen`, `wallust`, `pywal`, or [Noctalia](https://github.com/noctalia-dev/community-templates/tree/main/pace)). On Linux, Pace watches the file via `inotify` (with a 1-second polling fallback elsewhere) and live-reloads changes as the `Custom` theme with no restart needed; missing files, omitted keys, or invalid values fall back to your selected built-in theme.
+
+**Noctalia users:** Pace has an official [community template](https://github.com/noctalia-dev/community-templates/tree/main/pace) that generates `colors.ini` automatically for both dark and light modes.
 
 Supported formats: `#RGB`, `#RRGGBB`, and `#RRGGBBAA` (leading `#` and quotes are optional). Comment lines starting with `#` or `;` and `[section]` headers are ignored.
 
