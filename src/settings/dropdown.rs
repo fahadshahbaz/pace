@@ -87,6 +87,39 @@ pub(super) fn dropdown_trigger(
         .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
 }
 
+pub(super) fn dropdown_trigger_locked(
+    key: &'static str,
+    dd_id: &'static str,
+    label: &str,
+    sp: &SettingsPal,
+) -> El {
+    let dd_name = dropdown_accessible_name(dd_id);
+    row()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .radius(6.0)
+        .items_center()
+        .role("button")
+        .label_static(dd_name)
+        .a11y_value(label.to_owned())
+        .fill(sp.layer2)
+        .box_shadow(ring_in(sp.border_base))
+        .opacity(0.45)
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    text(label.to_owned())
+                        .font(mono_tnum(sp, 12.0, 500.0))
+                        .color(sp.ink)
+                        .nowrap(),
+                )
+                .child(icon(&icons::CHEVRON_DOWN, 13.0).color(sp.muted)),
+        )
+}
+
 fn dropdown_option(
     key: String,
     prefix: Option<El>,

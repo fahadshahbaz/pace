@@ -1,6 +1,6 @@
 use rune::{El, col, el, row, text};
 
-use super::dropdown::dropdown_trigger;
+use super::dropdown::{dropdown_trigger, dropdown_trigger_locked};
 use super::widgets::{
     SettingsPal, SliderControlSpec, SliderSpec, VOLUME_STOPS, caret_card, font_size_meta, mono,
     nearest_stop, ring_in, round_toggle, setting_row, setting_row_wrap, slider_control,
@@ -145,27 +145,31 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn align_row(&self) -> El {
-        let enabled = self.s.config.mode != TestMode::Zen;
-        let lbl = match self.s.config.text_align {
-            TextAlign::Left => "Left",
-            TextAlign::Center => "Center",
-            TextAlign::Right => "Right",
-            TextAlign::Justify => "Justify",
+        let (desc, control) = if self.s.config.mode == TestMode::Zen {
+            (
+                "Locked to left in Zen mode",
+                dropdown_trigger_locked("dd-text-align", "text_align", "Left", self.sp),
+            )
+        } else {
+            let lbl = match self.s.config.text_align {
+                TextAlign::Left => "Left",
+                TextAlign::Center => "Center",
+                TextAlign::Right => "Right",
+                TextAlign::Justify => "Justify",
+            };
+            (
+                "Horizontal alignment across typing lines",
+                dropdown_trigger(
+                    "dd-text-align",
+                    "text_align",
+                    self.dd_open("text_align"),
+                    None,
+                    lbl,
+                    self.sp,
+                ),
+            )
         };
-        setting_row(
-            "row-text-align",
-            "Text align",
-            "Horizontal alignment across typing lines",
-            dropdown_trigger(
-                "dd-text-align",
-                "text_align",
-                self.dd_open("text_align"),
-                None,
-                lbl,
-                self.sp,
-            ),
-            self.sp,
-        )
+        setting_row("row-text-align", "Text align", desc, control, self.sp)
     }
 
     pub(super) fn width_row(&self) -> El {
@@ -387,11 +391,18 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn limit_row(&self) -> El {
-        let enabled = self.s.config.mode != TestMode::Zen;
         let lbl = match self.s.config.mode {
             TestMode::Words => format!("{} words", self.s.config.word_limit),
             TestMode::Time => format!("{}s", self.s.config.time_limit),
-            TestMode::Zen => "None".to_owned(),
+            TestMode::Zen => {
+                return setting_row(
+                    "row-limit",
+                    "Length",
+                    "Not used in Zen mode",
+                    dropdown_trigger_locked("dd-limit", "limit", "None", self.sp),
+                    self.sp,
+                );
+            }
         };
         setting_row(
             "row-limit",
@@ -404,8 +415,7 @@ impl<'a> TabViewCtx<'a> {
                 None,
                 &lbl,
                 self.sp,
-            )
-            .opacity(if enabled { 1.0 } else { 0.42 }),
+            ),
             self.sp,
         )
     }
