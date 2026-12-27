@@ -42,6 +42,8 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         "practice".to_owned()
     } else if s.engine.mode == TestMode::Words {
         format!("words {}", s.engine.mode_limit)
+    } else if s.engine.mode == TestMode::Zen {
+        "zen".to_owned()
     } else {
         format!("time {}", s.engine.mode_limit)
     };
@@ -58,25 +60,27 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             text(mode_line)
                 .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
-        )
-        .child(
+        );
+    if s.engine.mode != TestMode::Zen {
+        type_box = type_box.child(
             text(lang_label)
                 .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
-    if s.engine.punctuation_enabled {
-        type_box = type_box.child(
-            text("punctuation")
-                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
-                .color(theme.accent),
-        );
-    }
-    if s.engine.numbers_enabled {
-        type_box = type_box.child(
-            text("numbers")
-                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
-                .color(theme.accent),
-        );
+        if s.engine.punctuation_enabled {
+            type_box = type_box.child(
+                text("punctuation")
+                    .font(fonts::style(font, 15.0, 500.0).lh(20.0))
+                    .color(theme.accent),
+            );
+        }
+        if s.engine.numbers_enabled {
+            type_box = type_box.child(
+                text("numbers")
+                    .font(fonts::style(font, 15.0, 500.0).lh(20.0))
+                    .color(theme.accent),
+            );
+        }
     }
 
     let chars_str = format!(

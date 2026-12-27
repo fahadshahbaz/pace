@@ -304,6 +304,14 @@ impl Config {
         cfg
     }
 
+    pub fn active_limit(&self) -> usize {
+        match self.mode {
+            TestMode::Words => self.word_limit,
+            TestMode::Time => self.time_limit,
+            TestMode::Zen => 0,
+        }
+    }
+
     pub fn effective_font_size(&self) -> u32 {
         if self.font_size >= MIN_FONT_SIZE && self.font_size <= MAX_FONT_SIZE {
             self.font_size
@@ -342,10 +350,10 @@ impl Config {
             match (section, key) {
                 ("Theme", "id") if !val.is_empty() => self.theme_id = val.to_owned(),
                 ("Mode", "type") => {
-                    self.mode = if val == "time" {
-                        TestMode::Time
-                    } else {
-                        TestMode::Words
+                    self.mode = match val {
+                        "time" => TestMode::Time,
+                        "zen" => TestMode::Zen,
+                        _ => TestMode::Words,
                     };
                 }
                 ("Mode", "word_limit") => {
@@ -646,6 +654,9 @@ mod tests {
         assert!(!cfg.show_changelog);
         assert!(!cfg.check_updates);
         assert_eq!(cfg.last_seen_version, "0.1.0");
+        cfg.parse_ini("[Mode]\ntype=zen\n");
+        assert_eq!(cfg.mode, TestMode::Zen);
+        assert_eq!(cfg.active_limit(), 0);
     }
 
     #[test]

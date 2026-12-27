@@ -307,23 +307,27 @@ pub(super) fn build_dropdown_menu(
                 "dd-mode",
                 "Default mode",
                 156.0,
-                [(TestMode::Words, "Words"), (TestMode::Time, "Time")]
-                    .iter()
-                    .map(|&(m, lbl)| {
-                        let active = s.config.mode == m;
-                        dropdown_option(
-                            format!("dd-opt-mode-{}", m.as_str()),
-                            None,
-                            lbl.to_owned(),
-                            active,
-                            sp,
-                            move |s, tx| {
-                                s.set_mode(m, tx);
-                                s.close_settings_dropdown();
-                            },
-                        )
-                    })
-                    .collect(),
+                [
+                    (TestMode::Words, "Words"),
+                    (TestMode::Time, "Time"),
+                    (TestMode::Zen, "Zen"),
+                ]
+                .iter()
+                .map(|&(m, lbl)| {
+                    let active = s.config.mode == m;
+                    dropdown_option(
+                        format!("dd-opt-mode-{}", m.as_str()),
+                        None,
+                        lbl.to_owned(),
+                        active,
+                        sp,
+                        move |s, tx| {
+                            s.set_mode(m, tx);
+                            s.close_settings_dropdown();
+                        },
+                    )
+                })
+                .collect(),
             ),
             "limit" => {
                 let opts: Vec<El> = if s.config.mode == TestMode::Words {

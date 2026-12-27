@@ -371,25 +371,26 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn mode_row(&self) -> El {
-        let lbl = if self.s.config.mode == TestMode::Words {
-            "Words"
-        } else {
-            "Time"
+        let lbl = match self.s.config.mode {
+            TestMode::Words => "Words",
+            TestMode::Time => "Time",
+            TestMode::Zen => "Zen",
         };
         setting_row(
             "row-mode",
             "Default mode",
-            "Count completed words or run a countdown timer",
+            "Count completed words, run a timer, or free-type in Zen mode",
             dropdown_trigger("dd-mode", "mode", self.dd_open("mode"), None, lbl, self.sp),
             self.sp,
         )
     }
 
     pub(super) fn limit_row(&self) -> El {
-        let lbl = if self.s.config.mode == TestMode::Words {
-            format!("{} words", self.s.config.word_limit)
-        } else {
-            format!("{}s", self.s.config.time_limit)
+        let enabled = self.s.config.mode != TestMode::Zen;
+        let lbl = match self.s.config.mode {
+            TestMode::Words => format!("{} words", self.s.config.word_limit),
+            TestMode::Time => format!("{}s", self.s.config.time_limit),
+            TestMode::Zen => "None".to_owned(),
         };
         setting_row(
             "row-limit",
@@ -402,7 +403,8 @@ impl<'a> TabViewCtx<'a> {
                 None,
                 &lbl,
                 self.sp,
-            ),
+            )
+            .opacity(if enabled { 1.0 } else { 0.42 }),
             self.sp,
         )
     }

@@ -390,6 +390,14 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
+    if ev.key == Key::Enter && ev.mods.shift && s.engine.mode == crate::engine::TestMode::Zen {
+        if s.engine.state == EngineState::Running {
+            s.finish_zen(tx);
+            return true;
+        }
+        return false;
+    }
+
     if ev.key == Key::Backspace {
         let was_running = s.engine.state == EngineState::Running;
         let prev_line = s.current_line();

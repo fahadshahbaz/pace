@@ -158,7 +158,7 @@ fn search_tab(
     }
 
     let mut typing_rows = Vec::new();
-    if matches_query(raw_query, &["mode", "words", "time", "default"]) {
+    if matches_query(raw_query, &["mode", "words", "time", "zen", "default"]) {
         typing_rows.push(ctx.mode_row());
         visible_dropdowns.push("mode");
     }
@@ -246,6 +246,7 @@ fn search_tab(
         ("sc-settings", "Ctrl+,", "Open or close settings"),
         ("sc-esc", "Esc", "Restart test / go back"),
         ("sc-del", "Ctrl+Backspace", "Delete current word"),
+        ("sc-zen-finish", "Shift+Enter", "Finish Zen session"),
         (
             "sc-badge-off",
             "Ctrl+Click",
@@ -414,6 +415,7 @@ fn shortcuts_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
         ctx.sp,
         vec![
             shortcut_row("sc-del", "Ctrl+Backspace", "Delete current word", ctx.sp),
+            shortcut_row("sc-zen-finish", "Shift+Enter", "Finish Zen session", ctx.sp),
             shortcut_row(
                 "sc-badge-off",
                 "Ctrl+Click",

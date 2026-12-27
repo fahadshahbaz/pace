@@ -23,6 +23,7 @@ pub enum CommandAction {
     SetTheme(&'static str),
     SetWordLimit(usize),
     SetTimeLimit(usize),
+    SetModeZen,
     SetLanguage(&'static str),
     TogglePunctuation,
     ToggleNumbers,
@@ -172,6 +173,7 @@ impl CommandItem {
             CommandAction::SetTimeLimit(l) => {
                 ctx.engine.mode == TestMode::Time && ctx.engine.mode_limit == *l
             }
+            CommandAction::SetModeZen => ctx.engine.mode == TestMode::Zen,
             CommandAction::SetLanguage(lang) => ctx.engine.language == *lang,
             CommandAction::TogglePunctuation => ctx.engine.punctuation_enabled,
             CommandAction::ToggleNumbers => ctx.engine.numbers_enabled,
@@ -332,6 +334,15 @@ pub fn build_commands(
             CommandAction::SetTimeLimit(limit),
         ));
     }
+
+    items.push(CommandItem::new(
+        Cow::Borrowed("mode-zen"),
+        "Mode > Zen".to_owned(),
+        "Free-type with no target text or limit (Shift+Enter to finish)".to_owned(),
+        "Mode",
+        None,
+        CommandAction::SetModeZen,
+    ));
 
     let lang_meta: [(&str, &str); 4] = [
         ("lang-english-200", "200 common English words (Monkeytype)"),
@@ -919,6 +930,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetTheme(id) => s.set_theme(id),
         CommandAction::SetWordLimit(l) => s.set_word_limit(l, tx),
         CommandAction::SetTimeLimit(l) => s.set_time_limit(l, tx),
+        CommandAction::SetModeZen => s.set_mode(TestMode::Zen, tx),
         CommandAction::SetLanguage(lang) => s.set_language(lang, tx),
         CommandAction::TogglePunctuation => s.toggle_punctuation(tx),
         CommandAction::ToggleNumbers => s.toggle_numbers(tx),

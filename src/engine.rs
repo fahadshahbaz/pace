@@ -61,6 +61,7 @@ pub fn next_language(current: &str) -> &'static str {
 pub enum TestMode {
     Words,
     Time,
+    Zen,
 }
 
 impl TestMode {
@@ -68,6 +69,7 @@ impl TestMode {
         match self {
             Self::Words => "words",
             Self::Time => "time",
+            Self::Zen => "zen",
         }
     }
 }
@@ -226,6 +228,11 @@ impl WordItem {
     pub fn clear_typed(&mut self) {
         self.typed.clear();
         self.typed_chars = 0;
+    }
+
+    fn sync_text_to_typed(&mut self) {
+        self.text = Cow::Owned(self.typed.clone());
+        self.text_chars = self.typed_chars;
     }
 
     pub fn has_overflow(&self) -> bool {
@@ -655,11 +662,22 @@ impl Engine {
         self.words_since_last_number = 0;
 
         self.words.clear();
+        if mode == TestMode::Zen {
+            self.mode_limit = 0;
+            self.words.push(WordItem::new(Cow::Borrowed("")));
+            self.layout_version += 1;
+            self.text_version += 1;
+            return;
+        }
         let count = if mode == TestMode::Words { limit } else { 80 };
         self.append_generated_words(count, false, true);
     }
 
     pub fn repeat(&mut self) {
+        if self.mode == TestMode::Zen {
+            self.reset(TestMode::Zen, 0);
+            return;
+        }
         self.reset_session_state();
         for w in &mut self.words {
             w.clear_typed();
@@ -703,6 +721,9 @@ impl Engine {
     }
 
     fn check_min_accuracy_failed(&mut self, now: Instant) -> bool {
+        if self.mode == TestMode::Zen {
+            return false;
+        }
         let total = self.acc_correct_keystrokes + self.acc_incorrect_keystrokes;
         if self.min_accuracy > 0 && total > 0 && self.accuracy() < self.min_accuracy as f64 {
             self.fail_with_reason_at(FailReason::MinAccuracy, now);
@@ -712,6 +733,9 @@ impl Engine {
     }
 
     fn check_min_speed_failed(&mut self, now: Instant) -> bool {
+        if self.mode == TestMode::Zen {
+            return false;
+        }
         if self.min_speed > 0
             && self.state == EngineState::Running
             && self.elapsed_seconds_at(now) >= 2.0
@@ -749,6 +773,10 @@ impl Engine {
             self.state = EngineState::Running;
             self.start_time = Some(now);
             state_changed = true;
+        }
+
+        if self.mode == TestMode::Zen {
+            return self.handle_zen_key_at(c, now, state_changed);
         }
 
         let Some(cur) = self.words.get(self.current_word_index) else {
@@ -843,6 +871,69 @@ impl Engine {
         state_changed
     }
 
+    fn handle_zen_key_at(&mut self, c: char, now: Instant, state_changed: bool) -> bool {
+        if self.current_word_index >= self.words.len() {
+            self.words.push(WordItem::new(Cow::Borrowed("")));
+        }
+        let cur_idx = self.current_word_index;
+        if c == ' ' {
+            if !self.words[cur_idx].typed.is_empty() {
+                self.chars_in_current_second += 1;
+                self.total_keystrokes += 1;
+                self.correct_keystrokes += 1;
+                self.acc_correct_keystrokes += 1;
+                self.words[cur_idx].sync_text_to_typed();
+                self.words[cur_idx].completed = true;
+                self.current_word_index += 1;
+                self.words.push(WordItem::new(Cow::Borrowed("")));
+                self.last_keystroke = Some(now);
+                self.layout_version += 1;
+                self.text_version += 1;
+            }
+            return state_changed;
+        }
+
+        self.chars_in_current_second += 1;
+        self.total_keystrokes += 1;
+        self.correct_keystrokes += 1;
+        self.acc_correct_keystrokes += 1;
+        self.words[cur_idx].append_char(c);
+        self.words[cur_idx].sync_text_to_typed();
+        if let Some(prev) = self.last_keystroke {
+            self.keystroke_intervals
+                .push(now.saturating_duration_since(prev).as_secs_f64());
+        }
+        self.last_keystroke = Some(now);
+        self.layout_version += 1;
+        self.text_version += 1;
+        state_changed
+    }
+
+    /// Completes an active Zen session if at least one character has been typed.
+    pub fn finish_zen(&mut self) -> bool {
+        self.finish_zen_at(Instant::now())
+    }
+
+    pub fn finish_zen_at(&mut self, now: Instant) -> bool {
+        if self.mode != TestMode::Zen || self.state != EngineState::Running {
+            return false;
+        }
+        let has_content = self.words.iter().any(|w| !w.typed.is_empty());
+        if !has_content {
+            return false;
+        }
+        let idx = self.current_word_index;
+        if let Some(cur) = self.words.get_mut(idx)
+            && !cur.typed.is_empty()
+        {
+            cur.sync_text_to_typed();
+            cur.completed = true;
+            self.current_word_index += 1;
+        }
+        self.finish_test_at(now);
+        true
+    }
+
     fn deduct_correct_keystrokes(&mut self, item: &WordItem) {
         for (tc, target_c) in item.typed.chars().zip(item.text.chars()) {
             if tc == target_c && self.correct_keystrokes > 0 {
@@ -867,6 +958,9 @@ impl Engine {
         if self.is_time_expired(now) {
             self.finish_test_at(now);
             return true;
+        }
+        if self.mode == TestMode::Zen {
+            return self.handle_zen_backspace(ctrl);
         }
         if self.confidence_mode == ConfidenceMode::Max {
             return false;
@@ -919,6 +1013,46 @@ impl Engine {
                     self.layout_version += 1;
                 }
             }
+            self.text_version += 1;
+        }
+        false
+    }
+
+    fn handle_zen_backspace(&mut self, ctrl: bool) -> bool {
+        let idx = self.current_word_index;
+        if idx >= self.words.len() {
+            return false;
+        }
+        if !self.words[idx].typed.is_empty() {
+            if ctrl {
+                let item = self.words[idx].clone();
+                self.deduct_correct_keystrokes(&item);
+                self.words[idx].clear_typed();
+            } else {
+                if self.correct_keystrokes > 0 {
+                    self.correct_keystrokes -= 1;
+                }
+                self.words[idx].backspace();
+            }
+            self.words[idx].sync_text_to_typed();
+            self.layout_version += 1;
+            self.text_version += 1;
+            return false;
+        }
+        if idx > 0 {
+            if idx + 1 == self.words.len() {
+                self.words.pop();
+            }
+            self.current_word_index -= 1;
+            let prev_idx = self.current_word_index;
+            self.words[prev_idx].completed = false;
+            if ctrl {
+                let item = self.words[prev_idx].clone();
+                self.deduct_correct_keystrokes(&item);
+                self.words[prev_idx].clear_typed();
+                self.words[prev_idx].sync_text_to_typed();
+            }
+            self.layout_version += 1;
             self.text_version += 1;
         }
         false
@@ -1199,7 +1333,7 @@ impl Engine {
                 w == last_word_idx || (self.mode == TestMode::Words && w + 1 == self.mode_limit);
             if item.completed {
                 if item.is_perfect() {
-                    let space = usize::from(!(is_last && self.mode == TestMode::Words));
+                    let space = usize::from(!(is_last && self.mode != TestMode::Time));
                     chars += item.text_chars + space;
                 }
             } else if item.text.starts_with(&item.typed) {
@@ -1223,7 +1357,7 @@ impl Engine {
             let is_last =
                 w == last_word_idx || (self.mode == TestMode::Words && w + 1 == self.mode_limit);
             if item.completed {
-                let space = usize::from(!(is_last && self.mode == TestMode::Words));
+                let space = usize::from(!(is_last && self.mode != TestMode::Time));
                 chars += item.typed_chars + space;
             } else {
                 chars += item.typed_chars;
@@ -1385,6 +1519,60 @@ mod tests {
         engine.handle_key(' ');
         assert_eq!(engine.state, EngineState::Running);
         assert_eq!(engine.current_word_index, 1);
+    }
+
+    #[test]
+    fn zen_mode_should_mirror_typed_words_ignore_limits_and_finish_cleanly() {
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.difficulty = Difficulty::Master;
+        engine.min_accuracy = 99;
+        engine.confidence_mode = ConfidenceMode::Max;
+        engine.reset(TestMode::Zen, 25);
+        assert_eq!(engine.mode_limit, 0);
+        assert_eq!(engine.words.len(), 1);
+        assert_eq!(engine.words[0].text.as_ref(), "");
+
+        // Finishing while idle or empty does nothing.
+        assert!(!engine.finish_zen());
+        engine.handle_key(' ');
+        assert_eq!(engine.state, EngineState::Idle);
+
+        let t0 = Instant::now();
+        for c in "hello".chars() {
+            engine.handle_key_at(c, t0);
+        }
+        assert_eq!(engine.state, EngineState::Running);
+        assert_eq!(engine.words[0].text.as_ref(), "hello");
+        assert_eq!(engine.words[0].typed, "hello");
+
+        engine.handle_key_at(' ', t0 + Duration::from_millis(400));
+        assert_eq!(engine.current_word_index, 1);
+        assert_eq!(engine.words.len(), 2);
+
+        // Backspace across boundary works even if confidence_mode was Max.
+        engine.handle_backspace_at(false, t0 + Duration::from_millis(500));
+        assert_eq!(engine.current_word_index, 0);
+        assert_eq!(engine.words.len(), 1);
+
+        engine.handle_key_at(' ', t0 + Duration::from_millis(600));
+        for c in "worldx".chars() {
+            engine.handle_key_at(c, t0 + Duration::from_millis(900));
+        }
+        engine.handle_backspace_at(false, t0 + Duration::from_millis(1000));
+        assert_eq!(engine.words[1].text.as_ref(), "world");
+
+        assert!(engine.finish_zen_at(t0 + Duration::from_millis(2000)));
+        assert_eq!(engine.state, EngineState::Completed);
+        assert_eq!(engine.current_word_index, 2);
+        assert_eq!(engine.accuracy(), 100.0);
+        let bd = engine.character_breakdown();
+        assert_eq!(bd.correct, 10);
+        assert_eq!(bd.incorrect, 0);
+        assert_eq!(bd.extra, 0);
+        assert_eq!(bd.missed, 0);
+        assert!(engine.error_words().is_empty());
+        assert_eq!(engine.correct_word_chars(), 11); // "hello" + ' ' + "world" (no trailing space)
+        assert!(engine.net_wpm() > 0.0);
     }
 
     #[test]

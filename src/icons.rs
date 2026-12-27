@@ -12,6 +12,12 @@ pub static CLOCK: Icon = Icon {
     body: r#"<circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/><path d="M12 6v6l4 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+pub static INFINITY: Icon = Icon {
+    name: "pace-infinity",
+    view: 24.0,
+    body: r#"<path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 pub static PUNCTUATION: Icon = Icon {
     name: "pace-punctuation",
     view: 24.0,

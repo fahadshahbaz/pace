@@ -63,11 +63,12 @@ impl GhostTrack {
 
 impl AppState {
     pub fn refresh_ghost_cursor(&mut self) {
-        let limit = if self.config.mode == TestMode::Words {
-            self.config.word_limit
-        } else {
-            self.config.time_limit
-        };
+        if self.config.mode == TestMode::Zen {
+            self.ghost_cursor_wpm = 0.0;
+            self.ghost_track = None;
+            return;
+        }
+        let limit = self.config.active_limit();
         self.ghost_cursor_wpm = self.stats.ghost_cursor_wpm(
             self.config.ghost_cursor,
             self.config.ghost_cursor_speed,
@@ -184,6 +185,7 @@ impl AppState {
 
     fn sync_ghost_track_at(&mut self, elapsed: f64) {
         if self.config.ghost_cursor == GhostCursorMode::Off
+            || self.engine.mode == TestMode::Zen
             || self.ghost_cursor_wpm <= 0.0
             || self.engine.state != EngineState::Running
             || self.layout_cache.lines.is_empty()

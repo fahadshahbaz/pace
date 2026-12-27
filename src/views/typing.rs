@@ -116,6 +116,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let interactive = s.engine.state == EngineState::Idle;
     let words_active = s.engine.mode == TestMode::Words;
     let time_active = s.engine.mode == TestMode::Time;
+    let zen_active = s.engine.mode == TestMode::Zen;
     let punc_on = s.engine.punctuation_enabled;
     let num_on = s.engine.numbers_enabled;
     let font = s.active_family;
@@ -156,6 +157,15 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         Some(&icons::CLOCK),
         (font, theme),
     );
+    let mut zen_btn = mode_button(
+        "mode-zen".to_owned(),
+        "zen",
+        zen_active,
+        interactive,
+        None,
+        Some(&icons::INFINITY),
+        (font, theme),
+    );
     if interactive {
         punc_btn = punc_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx));
         num_btn = num_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx));
@@ -163,6 +173,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
             words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
         time_btn =
             time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
+        zen_btn = zen_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Zen, tx));
     }
 
     let mods_group = mode_group_pill("mode-group-mods", theme)
@@ -170,51 +181,10 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .child(num_btn);
     let mode_group = mode_group_pill("mode-group-mode", theme)
         .child(words_btn)
-        .child(time_btn);
+        .child(time_btn)
+        .child(zen_btn);
 
-    let mut limits_group = mode_group_pill("mode-group-limits", theme)
-        .instant_changes()
-        .child_exit(Transition::none())
-        .child_exit_motion(Anim::INSTANT);
-    if words_active {
-        for &limit in &WORD_LIMITS {
-            let active = s.config.word_limit == limit;
-            let mut btn = mode_button(
-                format!("word-limit-{limit}"),
-                &limit.to_string(),
-                active,
-                interactive,
-                Some(30.0),
-                None,
-                (font, theme),
-            );
-            if interactive {
-                btn =
-                    btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
-            }
-            limits_group = limits_group.child(btn);
-        }
-    } else {
-        for &limit in &TIME_LIMITS {
-            let active = s.config.time_limit == limit;
-            let mut btn = mode_button(
-                format!("time-limit-{limit}"),
-                &limit.to_string(),
-                active,
-                interactive,
-                Some(30.0),
-                None,
-                (font, theme),
-            );
-            if interactive {
-                btn =
-                    btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
-            }
-            limits_group = limits_group.child(btn);
-        }
-    }
-
-    row()
+    let mut capsule = row()
         .key("mode-capsule")
         .gap(12.0)
         .items_center()
@@ -229,10 +199,59 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
             EASE_OUT,
         ))
         .child_exit(Transition::none())
-        .child_exit_motion(Anim::INSTANT)
-        .child(mods_group)
-        .child(mode_group)
-        .child(limits_group)
+        .child_exit_motion(Anim::INSTANT);
+
+    if !zen_active {
+        capsule = capsule.child(mods_group);
+    }
+    capsule = capsule.child(mode_group);
+
+    if !zen_active {
+        let mut limits_group = mode_group_pill("mode-group-limits", theme)
+            .instant_changes()
+            .child_exit(Transition::none())
+            .child_exit_motion(Anim::INSTANT);
+        if words_active {
+            for &limit in &WORD_LIMITS {
+                let active = s.config.word_limit == limit;
+                let mut btn = mode_button(
+                    format!("word-limit-{limit}"),
+                    &limit.to_string(),
+                    active,
+                    interactive,
+                    Some(30.0),
+                    None,
+                    (font, theme),
+                );
+                if interactive {
+                    btn = btn
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
+                }
+                limits_group = limits_group.child(btn);
+            }
+        } else {
+            for &limit in &TIME_LIMITS {
+                let active = s.config.time_limit == limit;
+                let mut btn = mode_button(
+                    format!("time-limit-{limit}"),
+                    &limit.to_string(),
+                    active,
+                    interactive,
+                    Some(30.0),
+                    None,
+                    (font, theme),
+                );
+                if interactive {
+                    btn = btn
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
+                }
+                limits_group = limits_group.child(btn);
+            }
+        }
+        capsule = capsule.child(limits_group);
+    }
+
+    capsule
 }
 
 pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
@@ -260,7 +279,15 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         4.0
     };
 
-    let hud_el = if is_idle {
+    let hud_el = if is_idle && s.engine.mode == TestMode::Zen {
+        row().key("modes-notice").gap(6.0).items_center().child(
+            text("type freely, press shift+enter to finish")
+                .font(fonts::style(font, 14.0, 400.0))
+                .color(theme.text_subtle)
+                .opacity(0.72)
+                .nowrap(),
+        )
+    } else if is_idle {
         let mut notices = row().key("modes-notice").gap(6.0).items_center().child(
             mode_notice_badge(
                 "language-badge",
@@ -430,6 +457,8 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 format!("{}/{}", s.engine.current_word_index, s.engine.mode_limit),
                 theme.accent,
             )
+        } else if s.engine.mode == TestMode::Zen {
+            (s.engine.current_word_index.to_string(), theme.accent)
         } else {
             let rem = s.engine.remaining_seconds().ceil().max(0.0) as i32;
             (rem.to_string(), theme.accent)
@@ -476,7 +505,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child(spacer());
 
     if s.config.show_keytips {
-        let keytips = col()
+        let mut keytips = col()
             .key("typing-keytips")
             .gap(7.0)
             .pb(24.0)
@@ -489,7 +518,11 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     FOCUS_FADE_OUT_SECS
                 },
                 EASE_OUT,
-            ))
+            ));
+        if s.engine.mode == TestMode::Zen {
+            keytips = keytips.child(key_hint("shift+enter", "finish test", font, theme));
+        }
+        keytips = keytips
             .child(key_hint("esc", "restart test", font, theme))
             .child(key_hint("tab", "command palette", font, theme));
         page = page.child(keytips);

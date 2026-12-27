@@ -274,11 +274,7 @@ impl AppState {
         engine.confidence_mode = config.confidence_mode;
         engine.min_accuracy = config.min_accuracy;
         engine.min_speed = config.min_speed;
-        let start_limit = if config.mode == TestMode::Words {
-            config.word_limit
-        } else {
-            config.time_limit
-        };
+        let start_limit = config.active_limit();
         engine.reset(config.mode, start_limit);
         let window_w = (config.window_width as f32).max(640.0);
         let system_fonts = Vec::new();
@@ -637,7 +633,7 @@ impl AppState {
     fn show_results(&mut self, tx: &mut Tx) {
         self.last_result_is_pb = false;
         self.last_result_pb_ref = 0.0;
-        if !self.engine.is_practice {
+        if !self.engine.is_practice && self.engine.mode != TestMode::Zen {
             match self.stats.record_result(&self.engine) {
                 Ok(recorded) => {
                     self.last_result_is_pb = recorded.is_pb;
@@ -658,17 +654,20 @@ impl AppState {
     }
 
     pub fn restart_test(&mut self, tx: &mut Tx) {
-        let limit = if self.config.mode == TestMode::Words {
-            self.config.word_limit
-        } else {
-            self.config.time_limit
-        };
+        let limit = self.config.active_limit();
         self.engine.reset(self.config.mode, limit);
         self.page = Page::Typing;
         self.refresh_layout();
         self.on_engine_state_transition(tx);
         tx.blur();
         tx.instant();
+    }
+
+    pub fn finish_zen(&mut self, tx: &mut Tx) {
+        if self.engine.finish_zen() {
+            self.refresh_layout();
+            self.on_engine_state_transition(tx);
+        }
     }
 
     pub fn repeat_test(&mut self, tx: &mut Tx) {
@@ -714,11 +713,7 @@ impl AppState {
     fn apply_config_reset(&mut self, tx: &mut Tx) {
         self.refresh_ghost_cursor();
         if self.page == Page::Settings {
-            let limit = if self.config.mode == TestMode::Words {
-                self.config.word_limit
-            } else {
-                self.config.time_limit
-            };
+            let limit = self.config.active_limit();
             self.engine.reset(self.config.mode, limit);
             self.caret_visible = true;
             self.timers.block_glyph_ready_at = None;
@@ -892,11 +887,7 @@ impl AppState {
         self.engine.confidence_mode = self.config.confidence_mode;
         self.engine.min_accuracy = self.config.min_accuracy;
         self.engine.min_speed = self.config.min_speed;
-        let limit = if self.config.mode == TestMode::Words {
-            self.config.word_limit
-        } else {
-            self.config.time_limit
-        };
+        let limit = self.config.active_limit();
         self.engine.reset(self.config.mode, limit);
         self.refresh_layout();
 
