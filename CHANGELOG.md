@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+- Fixed Linux `inotify` watching stopping after parent directory deletion or replacement so `colors.ini` live reload survives dotfile manager swaps (falling back to polling if re-arming fails).
+- Improved local stats query performance by aligning SQLite indexes with personal bests queries, removing the redundant `idx_results_mode` index, avoiding duplicate date evaluation in `daily_activity`, and caching hot statements.
+- Centralized XDG directory resolution and ignored empty or relative `XDG_*` paths per the XDG Base Directory spec.
+- Split internal app state, ghost cursor tracking, and snapshot scenes out of `src/main.rs` with no behavior change.
+- Linked the official Noctalia community template in the README and updated the `colors.ini` watching note.
+
 ## 0.5.1
 
 - Replaced 1-second `colors.ini` polling with Linux `inotify` watching to avoid idle wakeups while keeping polling fallback on other platforms.
