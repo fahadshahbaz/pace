@@ -164,6 +164,13 @@ impl CommandItem {
         Some(result)
     }
 
+    pub fn is_available_in(&self, ctx: ActiveContext<'_>) -> bool {
+        match &self.action {
+            CommandAction::SetTextAlign(_) => ctx.engine.mode != TestMode::Zen,
+            _ => true,
+        }
+    }
+
     pub fn is_active_in(&self, ctx: ActiveContext<'_>) -> bool {
         match &self.action {
             CommandAction::SetTheme(id) => ctx.active_theme_id == *id,
@@ -910,7 +917,24 @@ pub fn build_commands(
     items
 }
 
+#[cfg(test)]
 pub fn filtered_command_indices(commands: &[CommandItem], query: &str) -> Vec<usize> {
+    filtered_command_indices_where(commands, query, |_| true)
+}
+
+pub fn filtered_command_indices_for(
+    commands: &[CommandItem],
+    query: &str,
+    ctx: ActiveContext<'_>,
+) -> Vec<usize> {
+    filtered_command_indices_where(commands, query, |cmd| cmd.is_available_in(ctx))
+}
+
+fn filtered_command_indices_where(
+    commands: &[CommandItem],
+    query: &str,
+    allow: impl Fn(&CommandItem) -> bool,
+) -> Vec<usize> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -918,10 +942,21 @@ pub fn filtered_command_indices(commands: &[CommandItem], query: &str) -> Vec<us
     let mut ranked: Vec<(usize, i32)> = commands
         .iter()
         .enumerate()
+        .filter(|(_, cmd)| allow(cmd))
         .filter_map(|(i, cmd)| cmd.score_normalized(&q).map(|sc| (i, sc)))
         .collect();
     ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
     ranked.into_iter().take(20).map(|(i, _)| i).collect()
+}
+
+fn active_context_for(s: &AppState) -> ActiveContext<'_> {
+    ActiveContext {
+        active_theme_id: s.active_theme.id,
+        config: &s.config,
+        engine: &s.engine,
+        sound_pack: &s.sound.pack,
+        sound_volume: s.sound.volume,
+    }
 }
 
 pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
@@ -974,7 +1009,8 @@ pub fn palette_view(s: &AppState) -> El {
     let t = s.theme();
     let font = s.active_family;
     let query_str = s.palette.query.text.as_str();
-    let matches = filtered_command_indices(&s.commands, query_str);
+    let active_ctx = active_context_for(s);
+    let matches = filtered_command_indices_for(&s.commands, query_str, active_ctx);
     let selected = effective_palette_selected(
         s.palette.selected,
         &s.palette.last_query,
@@ -993,7 +1029,11 @@ pub fn palette_view(s: &AppState) -> El {
         .placeholder("Search...", t.text_muted)
         .on_edit(|s: &mut AppState| &mut s.palette.query)
         .on_input_key(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
-            let matches = filtered_command_indices(&s.commands, &s.palette.query.text);
+            let matches = filtered_command_indices_for(
+                &s.commands,
+                &s.palette.query.text,
+                active_context_for(s),
+            );
             let count = matches.len();
             match ev.key {
                 Key::Escape => {
@@ -1099,13 +1139,6 @@ pub fn palette_view(s: &AppState) -> El {
                 ),
             );
         } else {
-            let active_ctx = ActiveContext {
-                active_theme_id: s.active_theme.id,
-                config: &s.config,
-                engine: &s.engine,
-                sound_pack: &s.sound.pack,
-                sound_volume: s.sound.volume,
-            };
             for (row_idx, &cmd_idx) in matches.iter().enumerate() {
                 let item = &s.commands[cmd_idx];
                 let is_sel = row_idx == selected;
@@ -1383,5 +1416,31 @@ mod tests {
         }
         assert_eq!(dark_ids.len(), 16);
         assert_eq!(light_ids.len(), 3);
+    }
+
+    #[test]
+    fn text_align_commands_should_be_hidden_in_zen_mode() {
+        let cmds = build_commands(&[], None);
+        let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from("/tmp/p.ini"));
+        let mut engine = crate::engine::Engine::with_seed("english_200", 1);
+
+        let has_align = |c: &crate::config::Config, e: &crate::engine::Engine| {
+            let ctx = ActiveContext {
+                active_theme_id: "monochrome",
+                config: c,
+                engine: e,
+                sound_pack: "off",
+                sound_volume: 0.5,
+            };
+            filtered_command_indices_for(&cmds, "align", ctx)
+                .into_iter()
+                .any(|i| matches!(cmds[i].action, CommandAction::SetTextAlign(_)))
+        };
+
+        engine.reset(TestMode::Words, 25);
+        assert!(has_align(&cfg, &engine));
+
+        engine.reset(TestMode::Zen, 0);
+        assert!(!has_align(&cfg, &engine));
     }
 }
