@@ -2,8 +2,8 @@ use std::borrow::Cow;
 
 use rune::tok::Family;
 use rune::{
-    Anim, Cursor, Curve, El, Icon, Mods, MotionBlur, MotionIntent, Span, Transition, Tx, col, el,
-    icon, rich, row, spacer, text,
+    Anim, Color, Cursor, Curve, El, Icon, Mods, MotionBlur, MotionIntent, Span, Transition, Tx,
+    col, el, icon, rich, row, spacer, text,
 };
 
 use super::layout::{LayoutCache, typing_arena_width};
@@ -24,7 +24,7 @@ use crate::theme::Theme;
 fn mode_notice_badge(
     key: &'static str,
     ico: &'static Icon,
-    label: String,
+    label: impl Into<Cow<'static, str>>,
     font: Family,
     theme: &Theme,
 ) -> El {
@@ -40,7 +40,7 @@ fn mode_notice_badge(
         .cursor(Cursor::Pointer)
         .child(icon(ico, 14.0).color(theme.text_subtle))
         .child(
-            text(label)
+            text(label.into())
                 .font(fonts::style(font, 14.0, 400.0))
                 .color(theme.text_subtle)
                 .nowrap(),
@@ -48,8 +48,8 @@ fn mode_notice_badge(
 }
 
 fn mode_button(
-    key: String,
-    label: &str,
+    key: &'static str,
+    label: &'static str,
     active: bool,
     interactive: bool,
     fixed_w: Option<f32>,
@@ -93,7 +93,7 @@ fn mode_button(
     } else {
         fonts::style(font, 12.0, weight)
     };
-    let mut lbl = text(label.to_owned()).font(style).color(fg).nowrap();
+    let mut lbl = text(label).font(style).color(fg).nowrap();
     if interactive {
         lbl = lbl.group_color(hover_fg);
         return b.child(lbl);
@@ -112,6 +112,21 @@ fn mode_group_pill(key: &'static str, theme: &Theme) -> El {
         .fill(theme.card_hover_bg)
 }
 
+const WORD_LIMIT_BTNS: [(&str, &str); 4] = [
+    ("word-limit-10", "10"),
+    ("word-limit-25", "25"),
+    ("word-limit-50", "50"),
+    ("word-limit-100", "100"),
+];
+const TIME_LIMIT_BTNS: [(&str, &str); 4] = [
+    ("time-limit-15", "15"),
+    ("time-limit-30", "30"),
+    ("time-limit-60", "60"),
+    ("time-limit-120", "120"),
+];
+const _: () = assert!(WORD_LIMITS.len() == WORD_LIMIT_BTNS.len());
+const _: () = assert!(TIME_LIMITS.len() == TIME_LIMIT_BTNS.len());
+
 pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let interactive = s.engine.state == EngineState::Idle;
     let words_active = s.engine.mode == TestMode::Words;
@@ -122,7 +137,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let font = s.active_family;
 
     let mut punc_btn = mode_button(
-        "mod-punctuation".to_owned(),
+        "mod-punctuation",
         "punctuation",
         punc_on,
         interactive,
@@ -131,7 +146,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         (font, theme),
     );
     let mut num_btn = mode_button(
-        "mod-numbers".to_owned(),
+        "mod-numbers",
         "numbers",
         num_on,
         interactive,
@@ -140,7 +155,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         (font, theme),
     );
     let mut words_btn = mode_button(
-        "mode-words".to_owned(),
+        "mode-words",
         "words",
         words_active,
         interactive,
@@ -149,7 +164,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         (font, theme),
     );
     let mut time_btn = mode_button(
-        "mode-time".to_owned(),
+        "mode-time",
         "time",
         time_active,
         interactive,
@@ -158,7 +173,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         (font, theme),
     );
     let mut zen_btn = mode_button(
-        "mode-zen".to_owned(),
+        "mode-zen",
         "zen",
         zen_active,
         interactive,
@@ -212,11 +227,11 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
             .child_exit(Transition::none())
             .child_exit_motion(Anim::INSTANT);
         if words_active {
-            for &limit in &WORD_LIMITS {
+            for (&limit, &(btn_key, btn_label)) in WORD_LIMITS.iter().zip(&WORD_LIMIT_BTNS) {
                 let active = s.config.word_limit == limit;
                 let mut btn = mode_button(
-                    format!("word-limit-{limit}"),
-                    &limit.to_string(),
+                    btn_key,
+                    btn_label,
                     active,
                     interactive,
                     Some(30.0),
@@ -230,11 +245,11 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
                 limits_group = limits_group.child(btn);
             }
         } else {
-            for &limit in &TIME_LIMITS {
+            for (&limit, &(btn_key, btn_label)) in TIME_LIMITS.iter().zip(&TIME_LIMIT_BTNS) {
                 let active = s.config.time_limit == limit;
                 let mut btn = mode_button(
-                    format!("time-limit-{limit}"),
-                    &limit.to_string(),
+                    btn_key,
+                    btn_label,
                     active,
                     interactive,
                     Some(30.0),
@@ -272,14 +287,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let is_idle = s.engine.state == EngineState::Idle;
     let is_failed = s.engine.state == EngineState::Failed;
 
-    let remaining_space = arena_w - cache.max_line_w;
-    let effective_margin = if s.engine.mode == TestMode::Zen {
-        4.0
-    } else if remaining_space > 0.0 && cache.max_line_w > 0.0 {
-        (remaining_space / 2.0).floor().max(4.0)
-    } else {
-        4.0
-    };
+    let effective_margin = cache.effective_margin(arena_w);
 
     let hud_el = if is_idle && s.engine.mode == TestMode::Zen {
         row().key("modes-notice").gap(6.0).items_center().child(
@@ -327,7 +335,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 mode_notice_badge(
                     "difficulty-badge",
                     &icons::STAR,
-                    s.engine.difficulty.as_str().to_owned(),
+                    s.engine.difficulty.as_str(),
                     font,
                     theme,
                 )
@@ -360,16 +368,10 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         }
         if s.config.blind_mode {
             notices = notices.child(
-                mode_notice_badge(
-                    "blind-mode-badge",
-                    &icons::EYE_OFF,
-                    "blind".to_owned(),
-                    font,
-                    theme,
-                )
-                .on_press_with(Mods::CTRL, |s: &mut AppState, _tx: &mut Tx| {
-                    s.set_blind_mode(false);
-                }),
+                mode_notice_badge("blind-mode-badge", &icons::EYE_OFF, "blind", font, theme)
+                    .on_press_with(Mods::CTRL, |s: &mut AppState, _tx: &mut Tx| {
+                        s.set_blind_mode(false);
+                    }),
             );
         }
         if s.engine.min_accuracy > 0 {
@@ -548,6 +550,30 @@ pub(super) struct WordSpanOutput {
     pub(super) caret_x: Option<f32>,
 }
 
+fn push_span_segment(
+    content: &mut String,
+    spans: &mut Vec<Span>,
+    ch: char,
+    color: Color,
+    underline: Option<Color>,
+) {
+    let char_start = content.len();
+    content.push(ch);
+    if let Some(last) = spans.last_mut()
+        && last.end as usize == char_start
+        && last.color == Some(color)
+        && last.underline == underline
+    {
+        last.end = content.len() as u32;
+    } else {
+        let mut span = Span::new(char_start, content.len()).color(color);
+        if let Some(u) = underline {
+            span = span.underline(u);
+        }
+        spans.push(span);
+    }
+}
+
 pub(super) fn append_word_spans(
     word: &crate::engine::WordItem,
     word_idx: usize,
@@ -569,18 +595,12 @@ pub(super) fn append_word_spans(
         } else {
             let mut typed_chars = word.typed.chars();
             for tc in word.text.chars() {
-                let cs = content.len();
-                content.push(tc);
                 let col = if typed_chars.next() == Some(tc) {
                     ctx.theme.text
                 } else {
                     ctx.theme.error
                 };
-                spans.push(
-                    Span::new(cs, content.len())
-                        .color(col)
-                        .underline(ctx.theme.error),
-                );
+                push_span_segment(content, spans, tc, col, Some(ctx.theme.error));
             }
             if word.has_overflow() {
                 let os = content.len();
@@ -596,21 +616,19 @@ pub(super) fn append_word_spans(
         let typed_len = word.typed_char_count();
         let mut typed_chars = word.typed.chars();
         for (ci, tc) in word.text.chars().enumerate() {
-            let cs = content.len();
-            content.push(tc);
             if ci < typed_len {
                 let col = if ctx.blind_mode || typed_chars.next() == Some(tc) {
                     ctx.theme.text
                 } else {
                     ctx.theme.error
                 };
-                spans.push(Span::new(cs, content.len()).color(col));
+                push_span_segment(content, spans, tc, col, None);
             } else {
                 if ci == typed_len && ctx.caret_style == CaretStyle::Block {
                     out.block_char =
                         Some((tc, word_x + ci as f32 * ctx.char_w, ctx.line_y, typed_len));
                 }
-                spans.push(Span::new(cs, content.len()).color(ctx.theme.text_muted));
+                push_span_segment(content, spans, tc, ctx.theme.text_muted, None);
             }
         }
         if word.has_overflow() {

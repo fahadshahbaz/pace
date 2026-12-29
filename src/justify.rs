@@ -13,6 +13,14 @@ const LAST_LINE_FILL: f32 = 0.33;
 const FITNESS_CLASSES: usize = 4;
 const CUBE_ROOT_OF_TWO: f32 = 1.259_921;
 
+#[derive(Clone, Debug, Default)]
+pub struct JustifyScratch {
+    costs: Vec<f32>,
+    prev: Vec<usize>,
+    line_w: Vec<f32>,
+    prefix: Vec<f32>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakRange {
     pub start_word: usize,
@@ -127,26 +135,32 @@ fn solve_pass(
     space_w: f32,
     target_w: f32,
     emergency: bool,
+    scratch: &mut JustifyScratch,
 ) -> Option<Vec<BreakRange>> {
     let n = word_widths.len();
     let stride = FITNESS_CLASSES;
     let total_states = (n + 1) * stride;
-    let mut costs = vec![f32::INFINITY; total_states];
-    let mut prev = vec![usize::MAX; total_states];
-    let mut line_w = vec![0.0_f32; total_states];
+    scratch.costs.clear();
+    scratch.costs.resize(total_states, f32::INFINITY);
+    scratch.prev.clear();
+    scratch.prev.resize(total_states, usize::MAX);
+    scratch.line_w.clear();
+    scratch.line_w.resize(total_states, 0.0_f32);
 
     // Seed position 0 with decent fitness (1).
-    costs[1] = 0.0;
+    scratch.costs[1] = 0.0;
 
-    let mut prefix = Vec::with_capacity(n + 1);
-    prefix.push(0.0_f32);
+    scratch.prefix.clear();
+    scratch.prefix.reserve(n + 1);
+    scratch.prefix.push(0.0_f32);
     for &w in word_widths {
-        prefix.push(prefix[prefix.len() - 1] + w);
+        let next = scratch.prefix[scratch.prefix.len() - 1] + w;
+        scratch.prefix.push(next);
     }
 
     for start in 0..n {
         let start_base = start * stride;
-        let reachable = (0..stride).any(|f| costs[start_base + f].is_finite());
+        let reachable = (0..stride).any(|f| scratch.costs[start_base + f].is_finite());
         if !reachable {
             continue;
         }
@@ -154,7 +168,7 @@ fn solve_pass(
 
         for end in (start + 1)..=n {
             let spaces = end - start - 1;
-            let words_sum = prefix[end] - prefix[start];
+            let words_sum = scratch.prefix[end] - scratch.prefix[start];
             let natural = words_sum + (spaces as f32) * space_w;
             let min_possible = words_sum + (spaces as f32) * space_w * (1.0 - SHRINK_RATIO);
             let is_last = end == n;
@@ -179,7 +193,7 @@ fn solve_pass(
             let target_idx = end * stride + fit;
             for src_fit in 0..stride {
                 let src_idx = start_base + src_fit;
-                let src_cost = costs[src_idx];
+                let src_cost = scratch.costs[src_idx];
                 if !src_cost.is_finite() {
                     continue;
                 }
@@ -189,10 +203,10 @@ fn solve_pass(
                     0.0
                 };
                 let total = src_cost + base_demerits + adj;
-                if total < costs[target_idx] {
-                    costs[target_idx] = total;
-                    prev[target_idx] = src_idx;
-                    line_w[target_idx] = natural;
+                if total < scratch.costs[target_idx] {
+                    scratch.costs[target_idx] = total;
+                    scratch.prev[target_idx] = src_idx;
+                    scratch.line_w[target_idx] = natural;
                 }
             }
         }
@@ -203,8 +217,8 @@ fn solve_pass(
     let mut best_cost = f32::INFINITY;
     for f in 0..stride {
         let idx = end_base + f;
-        if costs[idx] < best_cost {
-            best_cost = costs[idx];
+        if scratch.costs[idx] < best_cost {
+            best_cost = scratch.costs[idx];
             best_state = idx;
         }
     }
@@ -215,14 +229,14 @@ fn solve_pass(
     let mut out = Vec::new();
     let mut cur = best_state;
     while cur / stride > 0 {
-        let p = prev[cur];
+        let p = scratch.prev[cur];
         if p == usize::MAX {
             return None;
         }
         out.push(BreakRange {
             start_word: p / stride,
             end_word: cur / stride - 1,
-            width: line_w[cur],
+            width: scratch.line_w[cur],
         });
         cur = p;
     }
@@ -230,16 +244,21 @@ fn solve_pass(
     Some(out)
 }
 
-/// Computes globally balanced line breaks for justified monospace text.
+/// Computes globally balanced line breaks for justified monospace text, reusing `scratch` buffers.
 /// Falls back to emergency stretch if strict `(shrink, stretch)` limits are infeasible.
-pub fn break_lines_balanced(word_widths: &[f32], space_w: f32, target_w: f32) -> Vec<BreakRange> {
+pub fn break_lines_balanced_with_scratch(
+    word_widths: &[f32],
+    space_w: f32,
+    target_w: f32,
+    scratch: &mut JustifyScratch,
+) -> Vec<BreakRange> {
     if word_widths.is_empty() {
         return Vec::new();
     }
-    if let Some(lines) = solve_pass(word_widths, space_w, target_w, false) {
+    if let Some(lines) = solve_pass(word_widths, space_w, target_w, false, scratch) {
         return lines;
     }
-    solve_pass(word_widths, space_w, target_w, true).unwrap_or_else(|| {
+    solve_pass(word_widths, space_w, target_w, true, scratch).unwrap_or_else(|| {
         // Unreachable in practice, kept as a safe last-resort single-word-per-line fallback.
         word_widths
             .iter()
@@ -265,6 +284,11 @@ pub fn balanced_space_add(line_width: f32, target_w: f32, num_spaces: usize, spa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn break_lines_balanced(word_widths: &[f32], space_w: f32, target_w: f32) -> Vec<BreakRange> {
+        let mut scratch = JustifyScratch::default();
+        break_lines_balanced_with_scratch(word_widths, space_w, target_w, &mut scratch)
+    }
 
     fn greedy_max_gap(word_widths: &[f32], space_w: f32, target_w: f32) -> f32 {
         let mut lines = Vec::new();

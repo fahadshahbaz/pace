@@ -20,6 +20,8 @@ pub struct LayoutCache {
     char_width_milli: u32,
     text_align: Option<TextAlign>,
     force_left: bool,
+    widths: Vec<f32>,
+    justify_scratch: crate::justify::JustifyScratch,
     pub lines: Vec<CanvasLine>,
     pub word_to_line: Vec<usize>,
     pub max_line_w: f32,
@@ -105,12 +107,19 @@ impl LayoutCache {
 
         if align == TextAlign::Justify && !self.force_left {
             let target_w = avail.floor();
-            let widths: Vec<f32> = engine
-                .words
-                .iter()
-                .map(|w| w.display_char_count() as f32 * char_width)
-                .collect();
-            let breaks = crate::justify::break_lines_balanced(&widths, char_width, target_w);
+            self.widths.clear();
+            self.widths.extend(
+                engine
+                    .words
+                    .iter()
+                    .map(|w| w.display_char_count() as f32 * char_width),
+            );
+            let breaks = crate::justify::break_lines_balanced_with_scratch(
+                &self.widths,
+                char_width,
+                target_w,
+                &mut self.justify_scratch,
+            );
             for (line_idx, br) in breaks.iter().enumerate() {
                 self.lines.push(CanvasLine {
                     start_word: br.start_word,
@@ -163,6 +172,18 @@ impl LayoutCache {
                 width: cur_w,
             });
             self.max_line_w = self.max_line_w.max(cur_w);
+        }
+    }
+
+    pub fn effective_margin(&self, arena_w: f32) -> f32 {
+        if self.force_left {
+            return 4.0;
+        }
+        let remaining_space = arena_w - self.max_line_w;
+        if remaining_space > 0.0 && self.max_line_w > 0.0 {
+            (remaining_space / 2.0).floor().max(4.0)
+        } else {
+            4.0
         }
     }
 

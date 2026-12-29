@@ -583,12 +583,64 @@ mod tests {
         assert_eq!(spans[0].underline, Some(theme.error));
         assert_eq!(spans.last().unwrap().color, Some(theme.overflow));
         assert_eq!(spans.last().unwrap().underline, Some(theme.error));
+        assert!(
+            spans.len() <= 3,
+            "adjacent matching chars should coalesce instead of 1 span per char (got {})",
+            spans.len()
+        );
 
         content.clear();
         spans.clear();
         let out2 = append_word_spans(&engine.words[2], 2, 120.0, &ctx, &mut content, &mut spans);
         assert_eq!(out2.caret_x, Some(130.0));
         assert_eq!(out2.block_char, Some((w2_second, 130.0, 40.0, 1)));
+        assert_eq!(
+            spans.len(),
+            2,
+            "active word should coalesce typed and untyped runs into 2 spans"
+        );
+    }
+
+    #[test]
+    fn append_word_spans_should_not_underline_inter_word_spaces_between_adjacent_errors() {
+        let theme = crate::theme::find_theme("midnight");
+        let ctx = WordRenderCtx {
+            cur_idx: 2,
+            caret_style: CaretStyle::Line,
+            blind_mode: false,
+            line_y: 0.0,
+            char_w: 10.0,
+            theme,
+        };
+
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 4);
+        for word_idx in 0..2 {
+            let w_len = engine.words[word_idx].text_char_count();
+            for _ in 0..w_len {
+                engine.handle_key('!');
+            }
+            engine.handle_key(' ');
+        }
+
+        let mut content = String::new();
+        let mut spans = Vec::new();
+        let _ = append_word_spans(&engine.words[0], 0, 0.0, &ctx, &mut content, &mut spans);
+        let space_pos = content.len();
+        content.push(' ');
+        let _ = append_word_spans(&engine.words[1], 1, 50.0, &ctx, &mut content, &mut spans);
+
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].start as usize, 0);
+        assert_eq!(spans[0].end as usize, space_pos);
+        assert_eq!(spans[1].start as usize, space_pos + 1);
+        assert_eq!(spans[1].end as usize, content.len());
+        assert!(
+            spans
+                .iter()
+                .all(|s| !(s.start as usize <= space_pos && space_pos < s.end as usize)),
+            "inter-word space at byte {space_pos} must not be covered by any underlined span: {spans:?}"
+        );
     }
 
     #[test]
