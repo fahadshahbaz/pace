@@ -1,9 +1,6 @@
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use crate::engine::{
     ConfidenceMode, Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS,
@@ -14,7 +11,7 @@ pub const PRESET_UI_SCALES: [u32; 5] = [0, 100, 110, 125, 150];
 pub const PRESET_MIN_ACCURACIES: [u32; 4] = [0, 90, 95, 98];
 pub const PRESET_MIN_SPEEDS: [u32; 6] = [0, 40, 60, 80, 100, 120];
 pub const PRESET_GHOST_CURSOR_SPEEDS: [u32; 8] = [40, 60, 80, 100, 120, 140, 160, 180];
-pub const DEFAULT_GHOST_CURSOR_SPEED: u32 = 80;
+const DEFAULT_GHOST_CURSOR_SPEED: u32 = 80;
 
 fn next_nonzero_preset(presets: &[u32], current: u32) -> u32 {
     let active: Vec<u32> = presets.iter().copied().filter(|&v| v > 0).collect();
@@ -49,6 +46,14 @@ impl CaretStyle {
             Self::Block => "block",
             Self::Line => "line",
             Self::Underline => "underline",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Line => "Line",
+            Self::Block => "Block",
+            Self::Underline => "Underline",
         }
     }
 
@@ -154,6 +159,15 @@ impl TextAlign {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "Left",
+            Self::Center => "Center",
+            Self::Right => "Right",
+            Self::Justify => "Justify",
+        }
+    }
+
     fn from_str(s: &str) -> Self {
         match s {
             "center" => Self::Center,
@@ -177,6 +191,14 @@ impl TestWidth {
             Self::Normal => "normal",
             Self::Wide => "wide",
             Self::Max => "max",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal (960px)",
+            Self::Wide => "Wide (1250px)",
+            Self::Max => "Max (1600px)",
         }
     }
 
@@ -324,10 +346,8 @@ impl Config {
     pub fn effective_ui_scale(&self, system_scale: f32) -> f32 {
         if (75..=200).contains(&self.ui_scale) {
             self.ui_scale as f32 / 100.0
-        } else if system_scale.is_finite() && system_scale > 0.0 {
-            system_scale.clamp(0.75, 2.5)
         } else {
-            1.0
+            clamp_system_scale(system_scale)
         }
     }
 
@@ -516,17 +536,6 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let path = Path::new(&self.path);
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        fs::create_dir_all(parent).map_err(|e| {
-            format!(
-                "Failed to create config directory {}: {e}",
-                parent.display()
-            )
-        })?;
         let ini = format!(
             "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nconfidence_mode={}\nblind_mode={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\nghost={}\nghost_speed={}\nghost_style={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
@@ -563,31 +572,16 @@ impl Config {
             self.check_updates,
             self.last_seen_version,
         );
-        let seq = SAVE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.ini");
-        let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-        let write_res = (|| -> Result<(), String> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)
-                .map_err(|e| format!("Failed to create temp config file: {e}"))?;
-            file.write_all(ini.as_bytes())
-                .map_err(|e| format!("Failed to write config file: {e}"))?;
-            file.sync_all()
-                .map_err(|e| format!("Failed to sync config file: {e}"))?;
-            drop(file);
-            fs::rename(&tmp_path, path)
-                .map_err(|e| format!("Failed to replace config file: {e}"))?;
-            Ok(())
-        })();
-        if write_res.is_err() {
-            let _ = fs::remove_file(&tmp_path);
-        }
-        write_res
+        crate::paths::atomic_write(&self.path, ini.as_bytes())
+            .map_err(|e| format!("Failed to save config file {}: {e}", self.path.display()))
+    }
+}
+
+pub fn clamp_system_scale(system_scale: f32) -> f32 {
+    if system_scale.is_finite() && system_scale > 0.0 {
+        system_scale.clamp(0.75, 2.5)
+    } else {
+        1.0
     }
 }
 

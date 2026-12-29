@@ -1,12 +1,9 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-
-static CACHE_SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 use std::thread;
 use std::time::UNIX_EPOCH;
 
@@ -235,10 +232,7 @@ fn load_font_ratio_cache(path: &Path) -> Vec<FontRatioCacheEntry> {
 }
 
 fn save_font_ratio_cache(path: &Path, entries: &[FontRatioCacheEntry]) {
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    if fs::create_dir_all(parent).is_err() {
+    if path.parent().is_none() {
         return;
     }
     let mut body = String::new();
@@ -248,20 +242,7 @@ fn save_font_ratio_cache(path: &Path, entries: &[FontRatioCacheEntry]) {
             e.key, e.path, e.mtime_secs, e.mtime_nanos, e.len, e.ratio
         ));
     }
-    let seq = CACHE_SAVE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("cache.{}.{seq}.tmp", std::process::id()));
-    let write_ok = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .and_then(|mut f| {
-            f.write_all(body.as_bytes())?;
-            f.sync_all()
-        })
-        .is_ok();
-    if !write_ok || fs::rename(&tmp, path).is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    let _ = crate::paths::atomic_write(path, body.as_bytes());
 }
 
 fn cache_key_for(clean: &str) -> &str {
