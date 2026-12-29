@@ -60,7 +60,6 @@ pub enum CommandAction {
 pub struct CommandItem {
     pub id: Cow<'static, str>,
     pub title: String,
-    pub subtitle: String,
     pub category: &'static str,
     pub swatch: Option<Color>,
     pub action: CommandAction,
@@ -101,21 +100,43 @@ fn contains_word(haystack: &str, token: &str) -> bool {
     false
 }
 
+fn push_lower(dst: &mut String, src: &str) {
+    dst.reserve(src.len());
+    for ch in src.chars() {
+        if ch.is_ascii() {
+            dst.push(ch.to_ascii_lowercase());
+        } else {
+            for lc in ch.to_lowercase() {
+                dst.push(lc);
+            }
+        }
+    }
+}
+
 impl CommandItem {
     fn new(
         id: Cow<'static, str>,
         title: String,
-        subtitle: String,
+        subtitle: &str,
         category: &'static str,
         swatch: Option<Color>,
         action: CommandAction,
     ) -> Self {
-        let title_lower = title.to_lowercase();
-        let search_key = format!("{title} {subtitle} {category} {id}").to_lowercase();
+        let mut title_lower = String::with_capacity(title.len());
+        push_lower(&mut title_lower, &title);
+        let mut search_key = String::with_capacity(
+            title_lower.len() + subtitle.len() + category.len() + id.len() + 3,
+        );
+        search_key.push_str(&title_lower);
+        search_key.push(' ');
+        push_lower(&mut search_key, subtitle);
+        search_key.push(' ');
+        push_lower(&mut search_key, category);
+        search_key.push(' ');
+        push_lower(&mut search_key, &id);
         Self {
             id,
             title,
-            subtitle,
             category,
             swatch,
             action,
@@ -126,7 +147,7 @@ impl CommandItem {
 
     fn with_keyword(mut self, keyword: &str) -> Self {
         self.search_key.push(' ');
-        self.search_key.push_str(&keyword.to_lowercase());
+        push_lower(&mut self.search_key, keyword);
         self
     }
 
@@ -288,7 +309,7 @@ pub fn build_commands(
             CommandItem::new(
                 Cow::Borrowed(t.id),
                 format!("Theme > {}", t.name),
-                t.description.to_owned(),
+                t.description,
                 "Theme",
                 Some(t.accent),
                 CommandAction::SetTheme(t.id),
@@ -302,7 +323,7 @@ pub fn build_commands(
             CommandItem::new(
                 Cow::Borrowed(t.id),
                 format!("Theme > {}", t.name),
-                t.description.to_owned(),
+                t.description,
                 "Theme",
                 Some(t.accent),
                 CommandAction::SetTheme(t.id),
@@ -320,7 +341,7 @@ pub fn build_commands(
                 _ => "words-100",
             }),
             format!("Mode > {limit} words"),
-            format!("Switch to {limit} words typing test"),
+            &format!("Switch to {limit} words typing test"),
             "Mode",
             None,
             CommandAction::SetWordLimit(limit),
@@ -336,7 +357,7 @@ pub fn build_commands(
                 _ => "time-120",
             }),
             format!("Mode > {limit} seconds"),
-            format!("Switch to {limit} seconds timed test"),
+            &format!("Switch to {limit} seconds timed test"),
             "Mode",
             None,
             CommandAction::SetTimeLimit(limit),
@@ -346,7 +367,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("mode-zen"),
         "Mode > Zen".to_owned(),
-        "Free-type with no target text or limit (Shift+Enter to finish)".to_owned(),
+        "Free-type with no target text or limit (Shift+Enter to finish)",
         "Mode",
         None,
         CommandAction::SetModeZen,
@@ -365,7 +386,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Language > {}", format_language_label(code)),
-            desc.to_owned(),
+            desc,
             "Language",
             None,
             CommandAction::SetLanguage(code),
@@ -375,7 +396,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("mod-punctuation-toggle"),
         "Typing > Punctuation".to_owned(),
-        "Toggle capitalization, periods, commas, and quotes".to_owned(),
+        "Toggle capitalization, periods, commas, and quotes",
         "Typing",
         None,
         CommandAction::TogglePunctuation,
@@ -383,7 +404,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("mod-numbers-toggle"),
         "Typing > Numbers".to_owned(),
-        "Toggle digits and numbers intermixed with words".to_owned(),
+        "Toggle digits and numbers intermixed with words",
         "Typing",
         None,
         CommandAction::ToggleNumbers,
@@ -409,7 +430,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Difficulty > {}", diff.label()),
-            subtitle.to_owned(),
+            subtitle,
             "Typing",
             None,
             CommandAction::SetDifficulty(diff),
@@ -436,7 +457,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Confidence mode > {}", conf.label()),
-            subtitle.to_owned(),
+            subtitle,
             "Typing",
             None,
             CommandAction::SetConfidenceMode(conf),
@@ -446,7 +467,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("mod-blind-mode-toggle"),
         "Typing > Blind mode".to_owned(),
-        "Toggle hiding error highlights and underlines while typing".to_owned(),
+        "Toggle hiding error highlights and underlines while typing",
         "Typing",
         None,
         CommandAction::ToggleBlindMode,
@@ -465,15 +486,17 @@ pub fn build_commands(
         } else {
             format!("Min accuracy > {acc}%")
         };
-        let subtitle = if acc == 0 {
-            "Do not fail test on low accuracy".to_owned()
+        let subtitle: Cow<'static, str> = if acc == 0 {
+            Cow::Borrowed("Do not fail test on low accuracy")
         } else {
-            format!("Fail test immediately if accuracy falls below {acc}%")
+            Cow::Owned(format!(
+                "Fail test immediately if accuracy falls below {acc}%"
+            ))
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             title,
-            subtitle,
+            &subtitle,
             "Typing",
             None,
             CommandAction::SetMinAccuracy(acc),
@@ -495,15 +518,15 @@ pub fn build_commands(
         } else {
             format!("Min speed > {speed} WPM")
         };
-        let subtitle = if speed == 0 {
-            "Do not fail test on low typing speed".to_owned()
+        let subtitle: Cow<'static, str> = if speed == 0 {
+            Cow::Borrowed("Do not fail test on low typing speed")
         } else {
-            format!("Fail test if net speed falls below {speed} WPM")
+            Cow::Owned(format!("Fail test if net speed falls below {speed} WPM"))
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             title,
-            subtitle,
+            &subtitle,
             "Typing",
             None,
             CommandAction::SetMinSpeed(speed),
@@ -517,7 +540,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Smooth caret > {label}"),
-            "Glide or snap between characters".to_owned(),
+            "Glide or snap between characters",
             "Caret",
             None,
             CommandAction::SetSmoothCaret(on),
@@ -532,7 +555,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Caret style > {}", style.as_str()),
-            "Cursor shape".to_owned(),
+            "Cursor shape",
             "Caret",
             None,
             CommandAction::SetCaretStyle(style),
@@ -551,7 +574,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Ghost cursor > {}", mode.label()),
-            "Race against a target WPM with a ghost cursor".to_owned(),
+            "Race against a target WPM with a ghost cursor",
             "Caret",
             None,
             CommandAction::SetGhostCursor(mode),
@@ -566,7 +589,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Ghost cursor style > {}", style.as_str()),
-            "Shape of the ghost cursor".to_owned(),
+            "Shape of the ghost cursor",
             "Caret",
             None,
             CommandAction::SetGhostCursorStyle(style),
@@ -587,7 +610,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Ghost cursor speed > {speed} WPM"),
-            "Custom target speed for the ghost cursor".to_owned(),
+            "Custom target speed for the ghost cursor",
             "Caret",
             None,
             CommandAction::SetGhostCursorSpeed(speed),
@@ -597,7 +620,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("font-family-default"),
         format!("Font family > {}", fonts::DEFAULT_FONT_LABEL),
-        "Use bundled default monospace font stack".to_owned(),
+        "Use bundled default monospace font stack",
         "Appearance",
         None,
         CommandAction::SetFontFamily(String::new()),
@@ -611,7 +634,7 @@ pub fn build_commands(
                 format!("font-family-{idx}-{slug}")
             }),
             format!("Font family > {name}"),
-            "Switch monospace typeface".to_owned(),
+            "Switch monospace typeface",
             "Appearance",
             None,
             CommandAction::SetFontFamily(name.clone()),
@@ -633,7 +656,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Font size > {title}"),
-            desc.to_owned(),
+            desc,
             "Appearance",
             None,
             CommandAction::SetFontSize(sz),
@@ -644,8 +667,8 @@ pub fn build_commands(
         let (id, label, desc) = match pct {
             0 => (
                 "ui-scale-auto",
-                "Auto".to_owned(),
-                "Follow OS text scaling".to_owned(),
+                Cow::Borrowed("Auto"),
+                Cow::Borrowed("Follow OS text scaling"),
             ),
             _ => (
                 match pct {
@@ -654,14 +677,14 @@ pub fn build_commands(
                     125 => "ui-scale-125",
                     _ => "ui-scale-150",
                 },
-                format!("{pct}%"),
-                format!("Lock interface zoom to {pct}%"),
+                Cow::Owned(format!("{pct}%")),
+                Cow::Owned(format!("Lock interface zoom to {pct}%")),
             ),
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("UI scale > {label}"),
-            desc,
+            &desc,
             "Appearance",
             None,
             CommandAction::SetUiScale(pct),
@@ -675,7 +698,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Shortcut hints > {label}"),
-            "Show or hide esc and tab hints on the homepage".to_owned(),
+            "Show or hide esc and tab hints on the homepage",
             "Appearance",
             None,
             CommandAction::SetShowKeytips(on),
@@ -699,7 +722,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Transparent background > {label}"),
-            desc.to_owned(),
+            desc,
             "Appearance",
             None,
             CommandAction::SetTransparentBg(on),
@@ -735,7 +758,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Text align > {title}"),
-            desc.to_owned(),
+            desc,
             "Appearance",
             None,
             CommandAction::SetTextAlign(align),
@@ -765,7 +788,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Test width > {title}"),
-            desc.to_owned(),
+            desc,
             "Appearance",
             None,
             CommandAction::SetTestWidth(width),
@@ -796,7 +819,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Sound > {title}"),
-            desc.to_owned(),
+            desc,
             "Sound",
             None,
             CommandAction::SetSoundPack(pack),
@@ -812,7 +835,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Sound Volume > {vol}%"),
-            "Adjust sound effects volume".to_owned(),
+            "Adjust sound effects volume",
             "Sound",
             None,
             CommandAction::SetSoundVolume(vol),
@@ -822,7 +845,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("updates-check"),
         "Updates > Check for updates".to_owned(),
-        "Check GitHub Releases for newer versions".to_owned(),
+        "Check GitHub Releases for newer versions",
         "Updates",
         None,
         CommandAction::CheckForUpdates,
@@ -844,7 +867,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Auto update check > {label}"),
-            desc.to_owned(),
+            desc,
             "Updates",
             None,
             CommandAction::SetCheckUpdates(on),
@@ -867,7 +890,7 @@ pub fn build_commands(
         items.push(CommandItem::new(
             Cow::Borrowed(id),
             format!("Show changelog > {label}"),
-            desc.to_owned(),
+            desc,
             "Updates",
             None,
             CommandAction::SetShowChangelog(on),
@@ -876,7 +899,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("about-whats-new"),
         "About > What's new".to_owned(),
-        "Review release notes included in this version".to_owned(),
+        "Review release notes included in this version",
         "About",
         None,
         CommandAction::OpenChangelog,
@@ -885,7 +908,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("action-next"),
         "Action > Next test".to_owned(),
-        "Start a new test with shuffled words".to_owned(),
+        "Start a new test with shuffled words",
         "Action",
         None,
         CommandAction::NextTest,
@@ -893,7 +916,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("action-repeat"),
         "Action > Repeat test".to_owned(),
-        "Repeat the same word test".to_owned(),
+        "Repeat the same word test",
         "Action",
         None,
         CommandAction::RepeatTest,
@@ -901,7 +924,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("view-stats"),
         "Stats > View statistics & history".to_owned(),
-        "View all-time metrics, personal bests, and test history".to_owned(),
+        "View all-time metrics, personal bests, and test history",
         "Stats",
         None,
         CommandAction::ToggleStats,
@@ -909,7 +932,7 @@ pub fn build_commands(
     items.push(CommandItem::new(
         Cow::Borrowed("view-settings"),
         "Settings > Open settings".to_owned(),
-        "Themes, font size, caret style, alignment, sounds, and shortcuts".to_owned(),
+        "Themes, font size, caret style, alignment, sounds, and shortcuts",
         "Settings",
         None,
         CommandAction::ToggleSettings,
