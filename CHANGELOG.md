@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Added Zen free-type mode (`mode bar`, Settings, and Command Palette) with `Shift+Enter` to finish, live word count HUD, left-anchored greedy wrapping, locked/hidden inactive align and length controls, and disabled repeat test.
+- Matched Monkeytype Zen scoring: trimmed trailing pauses under 7 seconds before `Shift+Enter` (capping timeline buckets to the adjusted end), counted word-separator spaces in character breakdown, and saved valid results (`>= 15s`, non-AFK, `0..=350` WPM/raw) to stats history with a new `zen` history filter pill.
+- Reduced allocations and UI rebuild work across typing, charts, stats, engine, palette, and theme parsing by reusing layout/justify buffers, coalescing adjacent typing spans, adding ASCII fast paths, caching hot SQLite statements, streaming CSV exports, guarding no-op hover events, and using a constant circle lookup table.
+- Shared `atomic_write` and config helpers, removed minor dead code, disabled optimization on build-override profiles to speed up builds, and added CLI acceptance tests for version, help, and update flags.
+
 ## 0.5.2
 
 - Fixed Linux `inotify` watching stopping after parent directory deletion or replacement so `colors.ini` live reload survives dotfile manager swaps (falling back to polling if re-arming fails).
