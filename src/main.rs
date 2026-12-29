@@ -248,7 +248,6 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             }
             s.refresh_layout();
             let delay = s.next_running_delay();
-            s.timers.next_tick_at = Some(now + delay.as_secs_f64());
             tx.wake_after(delay);
             changed = true;
         }

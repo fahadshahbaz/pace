@@ -146,7 +146,6 @@ pub struct HoverState {
 pub struct TimerDeadlines {
     pub block_glyph_ready_at: Option<f64>,
     pub next_blink_at: Option<f64>,
-    pub next_tick_at: Option<f64>,
     pub fail_restart_at: Option<f64>,
     pub clear_reset_at: Option<f64>,
     pub reset_reset_at: Option<f64>,
@@ -538,7 +537,6 @@ impl AppState {
             EngineState::Idle if self.page == Page::Typing && !self.palette.open => {
                 let due = self.timers.next_blink_at.unwrap_or(now + 0.53);
                 self.timers.next_blink_at = Some(due);
-                self.timers.next_tick_at = None;
                 self.timers.fail_restart_at = None;
                 tx.wake_at(due);
             }
@@ -547,8 +545,6 @@ impl AppState {
                 self.timers.next_blink_at = None;
                 self.timers.fail_restart_at = None;
                 let delay = self.next_running_delay();
-                let due = now + delay.as_secs_f64();
-                self.timers.next_tick_at = Some(due);
                 tx.wake_after(delay);
             }
             EngineState::Failed
@@ -556,7 +552,6 @@ impl AppState {
             {
                 self.caret_visible = false;
                 self.timers.next_blink_at = None;
-                self.timers.next_tick_at = None;
                 if self.timers.fail_restart_at.is_none() {
                     self.timers.fail_restart_at = Some(now + 1.5);
                 }
@@ -566,7 +561,6 @@ impl AppState {
             }
             _ => {
                 self.timers.next_blink_at = None;
-                self.timers.next_tick_at = None;
                 if self.engine.state != EngineState::Failed || self.page != Page::Typing {
                     self.timers.fail_restart_at = None;
                 }
@@ -600,7 +594,6 @@ impl AppState {
                 self.timers.block_glyph_ready_at = None;
                 self.timers.fail_restart_at = None;
                 self.timers.next_blink_at = Some(tx.clock() + 0.53);
-                self.timers.next_tick_at = None;
             }
             EngineState::Running => {
                 self.caret_visible = true;
@@ -613,7 +606,6 @@ impl AppState {
                 self.ghost_track = None;
                 self.timers.block_glyph_ready_at = None;
                 self.timers.next_blink_at = None;
-                self.timers.next_tick_at = None;
                 self.timers.fail_restart_at = Some(tx.clock() + 1.5);
             }
             EngineState::Completed => {
@@ -621,7 +613,6 @@ impl AppState {
                 self.ghost_track = None;
                 self.timers.block_glyph_ready_at = None;
                 self.timers.next_blink_at = None;
-                self.timers.next_tick_at = None;
                 self.timers.fail_restart_at = None;
                 self.show_results(tx);
                 tx.instant();
@@ -730,7 +721,6 @@ impl AppState {
             self.timers.block_glyph_ready_at = None;
             self.timers.fail_restart_at = None;
             self.timers.next_blink_at = None;
-            self.timers.next_tick_at = None;
             self.refresh_layout();
             self.sync_timers(tx.clock(), tx);
             tx.instant();

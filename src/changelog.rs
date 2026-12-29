@@ -1,4 +1,4 @@
-pub const RAW_CHANGELOG: &str = include_str!("../CHANGELOG.md");
+const RAW_CHANGELOG: &str = include_str!("../CHANGELOG.md");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangelogEntry {

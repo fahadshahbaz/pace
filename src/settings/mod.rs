@@ -440,7 +440,6 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
 }
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests {
     use super::dropdown::dropdown_accessible_name;
     use super::widgets::{matches_query, nearest_stop, ui_scale_label};
