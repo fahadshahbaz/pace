@@ -288,18 +288,18 @@ pub(super) fn build_dropdown_menu(
                 "Alignment",
                 164.0,
                 [
-                    (TextAlign::Left, "Left"),
-                    (TextAlign::Center, "Center"),
-                    (TextAlign::Right, "Right"),
-                    (TextAlign::Justify, "Justify"),
+                    TextAlign::Left,
+                    TextAlign::Center,
+                    TextAlign::Right,
+                    TextAlign::Justify,
                 ]
                 .iter()
-                .map(|&(a, lbl)| {
+                .map(|&a| {
                     let active = s.config.text_align == a;
                     dropdown_option(
                         format!("dd-opt-align-{}", a.as_str()),
                         None,
-                        lbl.to_owned(),
+                        a.label().to_owned(),
                         active,
                         sp,
                         move |s, _tx| {
@@ -314,53 +314,45 @@ pub(super) fn build_dropdown_menu(
                 "dd-test-width",
                 "Arena width",
                 204.0,
-                [
-                    (TestWidth::Normal, "Normal (960px)"),
-                    (TestWidth::Wide, "Wide (1250px)"),
-                    (TestWidth::Max, "Max (1600px)"),
-                ]
-                .iter()
-                .map(|&(w, lbl)| {
-                    let active = s.config.test_width == w;
-                    dropdown_option(
-                        format!("dd-opt-width-{}", w.as_str()),
-                        None,
-                        lbl.to_owned(),
-                        active,
-                        sp,
-                        move |s, _tx| {
-                            s.set_test_width(w);
-                            s.close_settings_dropdown();
-                        },
-                    )
-                })
-                .collect(),
+                [TestWidth::Normal, TestWidth::Wide, TestWidth::Max]
+                    .iter()
+                    .map(|&w| {
+                        let active = s.config.test_width == w;
+                        dropdown_option(
+                            format!("dd-opt-width-{}", w.as_str()),
+                            None,
+                            w.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, _tx| {
+                                s.set_test_width(w);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
             ),
             "mode" => (
                 "dd-mode",
                 "Default mode",
                 156.0,
-                [
-                    (TestMode::Words, "Words"),
-                    (TestMode::Time, "Time"),
-                    (TestMode::Zen, "Zen"),
-                ]
-                .iter()
-                .map(|&(m, lbl)| {
-                    let active = s.config.mode == m;
-                    dropdown_option(
-                        format!("dd-opt-mode-{}", m.as_str()),
-                        None,
-                        lbl.to_owned(),
-                        active,
-                        sp,
-                        move |s, tx| {
-                            s.set_mode(m, tx);
-                            s.close_settings_dropdown();
-                        },
-                    )
-                })
-                .collect(),
+                [TestMode::Words, TestMode::Time, TestMode::Zen]
+                    .iter()
+                    .map(|&m| {
+                        let active = s.config.mode == m;
+                        dropdown_option(
+                            format!("dd-opt-mode-{}", m.as_str()),
+                            None,
+                            m.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, tx| {
+                                s.set_mode(m, tx);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
             ),
             "limit" => {
                 let opts: Vec<El> = if s.config.mode == TestMode::Words {
@@ -548,27 +540,23 @@ pub(super) fn build_dropdown_menu(
                 "dd-ghost-style",
                 "Ghost cursor style",
                 156.0,
-                [
-                    (CaretStyle::Line, "Line"),
-                    (CaretStyle::Block, "Block"),
-                    (CaretStyle::Underline, "Underline"),
-                ]
-                .iter()
-                .map(|&(style, lbl)| {
-                    let active = s.config.ghost_cursor_style == style;
-                    dropdown_option(
-                        format!("dd-opt-ghost-style-{}", style.as_str()),
-                        None,
-                        lbl.to_owned(),
-                        active,
-                        sp,
-                        move |s, _tx| {
-                            s.set_ghost_cursor_style(style);
-                            s.close_settings_dropdown();
-                        },
-                    )
-                })
-                .collect(),
+                [CaretStyle::Line, CaretStyle::Block, CaretStyle::Underline]
+                    .iter()
+                    .map(|&style| {
+                        let active = s.config.ghost_cursor_style == style;
+                        dropdown_option(
+                            format!("dd-opt-ghost-style-{}", style.as_str()),
+                            None,
+                            style.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, _tx| {
+                                s.set_ghost_cursor_style(style);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
             ),
             "ghost_speed" => (
                 "dd-ghost-speed",

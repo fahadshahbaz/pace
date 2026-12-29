@@ -131,7 +131,7 @@ pub(super) fn title_lang(code: &str) -> String {
     let mut chars = raw.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => raw,
+        None => raw.into_owned(),
     }
 }
 
@@ -661,11 +661,7 @@ pub(super) fn nav_item(
 
 pub(super) fn ui_scale_label(percent: u32, system_scale: f32) -> String {
     if percent == 0 {
-        let sys_pct = if system_scale.is_finite() && system_scale > 0.0 {
-            (system_scale.clamp(0.75, 2.5) * 100.0).round() as u32
-        } else {
-            100
-        };
+        let sys_pct = (crate::config::clamp_system_scale(system_scale) * 100.0).round() as u32;
         format!("Auto ({sys_pct}%)")
     } else {
         format!("{percent}%")

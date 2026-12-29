@@ -45,8 +45,14 @@ fn load_dictionary(lang: &str) -> &'static [&'static str] {
     }
 }
 
-pub fn format_language_label(lang: &str) -> String {
-    lang.replace('_', " ")
+pub fn format_language_label(lang: &str) -> Cow<'static, str> {
+    match lang {
+        "english_200" => Cow::Borrowed("english 200"),
+        "english_1k" => Cow::Borrowed("english 1k"),
+        "english_5k" => Cow::Borrowed("english 5k"),
+        "english_10k" => Cow::Borrowed("english 10k"),
+        _ => Cow::Owned(lang.replace('_', " ")),
+    }
 }
 
 pub fn next_language(current: &str) -> &'static str {
@@ -70,6 +76,14 @@ impl TestMode {
             Self::Words => "words",
             Self::Time => "time",
             Self::Zen => "zen",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Words => "Words",
+            Self::Time => "Time",
+            Self::Zen => "Zen",
         }
     }
 }
@@ -186,7 +200,11 @@ pub struct WordItem {
 
 impl WordItem {
     pub fn new(text: Cow<'static, str>) -> Self {
-        let text_chars = text.chars().count();
+        let text_chars = if text.is_ascii() {
+            text.len()
+        } else {
+            text.chars().count()
+        };
         Self {
             text,
             typed: String::new(),
@@ -242,6 +260,9 @@ impl WordItem {
     pub fn overflow_str(&self) -> &str {
         if self.typed_chars <= self.text_chars {
             return "";
+        }
+        if self.typed.is_ascii() {
+            return &self.typed[self.text_chars..];
         }
         let byte_offset = self
             .typed
@@ -409,10 +430,6 @@ impl Engine {
         let mut engine = Self::new(initial_language);
         engine.rng = Rng { state: seed };
         engine
-    }
-
-    pub fn dictionary_size(&self) -> usize {
-        self.dictionary.len()
     }
 
     pub fn set_punctuation(&mut self, enabled: bool, should_reset: bool) {
@@ -592,11 +609,11 @@ impl Engine {
         if self.dictionary.is_empty() {
             return;
         }
-        let mut last_word: String = self
+        let mut last_word: Cow<'static, str> = self
             .words
             .last()
-            .map(|w| w.text.as_ref().to_owned())
-            .unwrap_or_default();
+            .map(|w| w.text.clone())
+            .unwrap_or(Cow::Borrowed(""));
 
         self.words.reserve(count);
         for i in 0..count {
@@ -614,13 +631,14 @@ impl Engine {
 
             let final_word: Cow<'static, str> = if is_number {
                 let tok = self.generate_number_token();
-                last_word.clone_from(&tok);
                 let is_last = terminate_last && i == count - 1;
-                if self.punctuation_enabled {
+                let formatted = if self.punctuation_enabled {
                     Cow::Owned(self.format_word_punctuated(&tok, is_last))
                 } else {
-                    Cow::Owned(tok)
-                }
+                    Cow::Owned(tok.clone())
+                };
+                last_word = Cow::Owned(tok);
+                formatted
             } else {
                 let pick: &'static str = loop {
                     let idx = self.rng.range(0, self.dictionary.len());
@@ -628,12 +646,11 @@ impl Engine {
                     if !self.punctuation_enabled && cand == "I" {
                         continue;
                     }
-                    if cand != last_word || self.dictionary.len() == 1 {
+                    if cand != last_word.as_ref() || self.dictionary.len() == 1 {
                         break cand;
                     }
                 };
-                last_word.clear();
-                last_word.push_str(pick);
+                last_word = Cow::Borrowed(pick);
                 let is_last = terminate_last && i == count - 1;
                 if self.punctuation_enabled {
                     Cow::Owned(self.format_word_punctuated(pick, is_last))
@@ -819,7 +836,11 @@ impl Engine {
 
         self.chars_in_current_second += 1;
         let char_pos = cur.typed_chars;
-        let target_char = cur.text.chars().nth(char_pos);
+        let target_char = if cur.text.is_ascii() {
+            cur.text.as_bytes().get(char_pos).map(|&b| b as char)
+        } else {
+            cur.text.chars().nth(char_pos)
+        };
         self.total_keystrokes += 1;
 
         if target_char == Some(c) {
@@ -986,11 +1007,20 @@ impl Engine {
         true
     }
 
-    fn deduct_correct_keystrokes(&mut self, item: &WordItem) {
-        for (tc, target_c) in item.typed.chars().zip(item.text.chars()) {
-            if tc == target_c && self.correct_keystrokes > 0 {
-                self.correct_keystrokes -= 1;
-            }
+    fn count_correct_keystrokes(item: &WordItem) -> usize {
+        if item.typed.is_ascii() && item.text.is_ascii() {
+            item.typed
+                .as_bytes()
+                .iter()
+                .zip(item.text.as_bytes())
+                .filter(|(tc, target_c)| tc == target_c)
+                .count()
+        } else {
+            item.typed
+                .chars()
+                .zip(item.text.chars())
+                .filter(|(tc, target_c)| tc == target_c)
+                .count()
         }
     }
 
@@ -1026,17 +1056,25 @@ impl Engine {
         if !self.words[idx].typed.is_empty() {
             let prev_display_w = self.words[idx].display_char_count();
             if ctrl {
-                let item = self.words[idx].clone();
-                self.deduct_correct_keystrokes(&item);
+                let deduct = Self::count_correct_keystrokes(&self.words[idx]);
+                self.correct_keystrokes = self.correct_keystrokes.saturating_sub(deduct);
                 self.words[idx].clear_typed();
             } else {
                 let char_idx = self.words[idx].typed_chars.saturating_sub(1);
-                let matched = self.words[idx]
-                    .typed
-                    .chars()
-                    .nth(char_idx)
-                    .zip(self.words[idx].text.chars().nth(char_idx))
-                    .is_some_and(|(a, b)| a == b);
+                let item = &self.words[idx];
+                let matched = if item.typed.is_ascii() && item.text.is_ascii() {
+                    item.typed
+                        .as_bytes()
+                        .get(char_idx)
+                        .zip(item.text.as_bytes().get(char_idx))
+                        .is_some_and(|(a, b)| a == b)
+                } else {
+                    item.typed
+                        .chars()
+                        .nth(char_idx)
+                        .zip(item.text.chars().nth(char_idx))
+                        .is_some_and(|(a, b)| a == b)
+                };
                 if matched && self.correct_keystrokes > 0 {
                     self.correct_keystrokes -= 1;
                 }
@@ -1058,8 +1096,8 @@ impl Engine {
             self.words[prev_idx].completed = false;
             if ctrl {
                 let prev_display_w = self.words[prev_idx].display_char_count();
-                let item = self.words[prev_idx].clone();
-                self.deduct_correct_keystrokes(&item);
+                let deduct = Self::count_correct_keystrokes(&self.words[prev_idx]);
+                self.correct_keystrokes = self.correct_keystrokes.saturating_sub(deduct);
                 self.words[prev_idx].clear_typed();
                 if self.words[prev_idx].display_char_count() != prev_display_w {
                     self.layout_version += 1;
@@ -1078,8 +1116,8 @@ impl Engine {
         self.last_keystroke = Some(now);
         if !self.words[idx].typed.is_empty() {
             if ctrl {
-                let item = self.words[idx].clone();
-                self.deduct_correct_keystrokes(&item);
+                let deduct = Self::count_correct_keystrokes(&self.words[idx]);
+                self.correct_keystrokes = self.correct_keystrokes.saturating_sub(deduct);
                 self.words[idx].clear_typed();
             } else {
                 if self.correct_keystrokes > 0 {
@@ -1100,8 +1138,8 @@ impl Engine {
             let prev_idx = self.current_word_index;
             self.words[prev_idx].completed = false;
             if ctrl {
-                let item = self.words[prev_idx].clone();
-                self.deduct_correct_keystrokes(&item);
+                let deduct = Self::count_correct_keystrokes(&self.words[prev_idx]);
+                self.correct_keystrokes = self.correct_keystrokes.saturating_sub(deduct);
                 self.words[prev_idx].clear_typed();
                 self.words[prev_idx].sync_text_to_typed();
             }
@@ -1209,10 +1247,6 @@ impl Engine {
         self.fail_reason = Some(reason);
         self.end_time = Some(now);
         self.text_version += 1;
-    }
-
-    pub fn fail_test_at(&mut self, now: Instant) {
-        self.fail_with_reason_at(FailReason::MinAccuracy, now);
     }
 
     pub fn finish_test_at(&mut self, now: Instant) {

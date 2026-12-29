@@ -6,7 +6,7 @@ use super::widgets::{
     nearest_stop, ring_in, round_toggle, setting_row, setting_row_wrap, slider_control,
     stepped_slider, theme_dots, title_lang, ui_scale_label, volume_meta,
 };
-use crate::config::{CaretStyle, GhostCursorMode, PRESET_FONT_SIZES, TestWidth, TextAlign};
+use crate::config::{CaretStyle, GhostCursorMode, PRESET_FONT_SIZES};
 use crate::engine::{ConfidenceMode, Difficulty, TestMode};
 use crate::fonts;
 use crate::theme::Theme;
@@ -35,21 +35,21 @@ impl<'a> TabViewCtx<'a> {
                 .items_center()
                 .child(caret_card(
                     CaretStyle::Line,
-                    "Line",
+                    CaretStyle::Line.label(),
                     self.s.config.caret_style == CaretStyle::Line,
                     self.s.char_width_ratio,
                     self.sp,
                 ))
                 .child(caret_card(
                     CaretStyle::Block,
-                    "Block",
+                    CaretStyle::Block.label(),
                     self.s.config.caret_style == CaretStyle::Block,
                     self.s.char_width_ratio,
                     self.sp,
                 ))
                 .child(caret_card(
                     CaretStyle::Underline,
-                    "Underline",
+                    CaretStyle::Underline.label(),
                     self.s.config.caret_style == CaretStyle::Underline,
                     self.s.char_width_ratio,
                     self.sp,
@@ -151,12 +151,6 @@ impl<'a> TabViewCtx<'a> {
                 dropdown_trigger_locked("dd-text-align", "text_align", "Left", self.sp),
             )
         } else {
-            let lbl = match self.s.config.text_align {
-                TextAlign::Left => "Left",
-                TextAlign::Center => "Center",
-                TextAlign::Right => "Right",
-                TextAlign::Justify => "Justify",
-            };
             (
                 "Horizontal alignment across typing lines",
                 dropdown_trigger(
@@ -164,7 +158,7 @@ impl<'a> TabViewCtx<'a> {
                     "text_align",
                     self.dd_open("text_align"),
                     None,
-                    lbl,
+                    self.s.config.text_align.label(),
                     self.sp,
                 ),
             )
@@ -173,11 +167,6 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn width_row(&self) -> El {
-        let lbl = match self.s.config.test_width {
-            TestWidth::Normal => "Normal (960px)",
-            TestWidth::Wide => "Wide (1250px)",
-            TestWidth::Max => "Max (1600px)",
-        };
         setting_row(
             "row-test-width",
             "Test width",
@@ -187,7 +176,7 @@ impl<'a> TabViewCtx<'a> {
                 "test_width",
                 self.dd_open("test_width"),
                 None,
-                lbl,
+                self.s.config.test_width.label(),
                 self.sp,
             ),
             self.sp,
@@ -232,17 +221,12 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn ghost_cursor_style_row(&self) -> El {
         let enabled = self.s.config.ghost_cursor != GhostCursorMode::Off;
-        let lbl = match self.s.config.ghost_cursor_style {
-            CaretStyle::Line => "Line",
-            CaretStyle::Block => "Block",
-            CaretStyle::Underline => "Underline",
-        };
         let control = dropdown_trigger(
             "dd-ghost-style",
             "ghost_style",
             self.dd_open("ghost_style"),
             None,
-            lbl,
+            self.s.config.ghost_cursor_style.label(),
             self.sp,
         )
         .opacity(if enabled { 1.0 } else { 0.42 });
@@ -376,16 +360,18 @@ impl<'a> TabViewCtx<'a> {
     }
 
     pub(super) fn mode_row(&self) -> El {
-        let lbl = match self.s.config.mode {
-            TestMode::Words => "Words",
-            TestMode::Time => "Time",
-            TestMode::Zen => "Zen",
-        };
         setting_row(
             "row-mode",
             "Default mode",
             "Count completed words, run a timer, or free-type in Zen mode",
-            dropdown_trigger("dd-mode", "mode", self.dd_open("mode"), None, lbl, self.sp),
+            dropdown_trigger(
+                "dd-mode",
+                "mode",
+                self.dd_open("mode"),
+                None,
+                self.s.config.mode.label(),
+                self.sp,
+            ),
             self.sp,
         )
     }

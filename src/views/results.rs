@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use rune::tok::{Family, TextStyle};
 use rune::{Anim, Cursor, El, Icon, Transition, Tx, col, el, icon, row, spacer, text};
 
@@ -34,7 +36,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let err_words = s.engine.error_words();
 
     let lang_label = if s.engine.language == "english_200" {
-        "english".to_owned()
+        Cow::Borrowed("english")
     } else {
         format_language_label(s.engine.language)
     };
