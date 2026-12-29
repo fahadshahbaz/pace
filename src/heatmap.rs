@@ -139,25 +139,33 @@ pub fn heatmap_view(
         .h(grid_h)
         .child(el().w(box_w).h(grid_h).shape(shape))
         .child(overlay)
-        .on_pointer_move_local(|s: &mut AppState, ev, _tx| {
+        .on_pointer_move_local(|s: &mut AppState, ev, tx| {
             let avail_w = (ev.w - LEFT_M - RIGHT_M).max(520.0);
             let step = avail_w / 52.0;
-            if ev.x < LEFT_M || ev.y < TOP_M {
-                s.hover.heatmap = None;
+            let next = if ev.x < LEFT_M || ev.y < TOP_M {
+                None
+            } else {
+                let w = ((ev.x - LEFT_M) / step) as usize;
+                let r = ((ev.y - TOP_M) / step) as usize;
+                if w < 52 && r < 7 {
+                    Some(w * 7 + r)
+                } else {
+                    None
+                }
+            };
+            if s.hover.heatmap == next {
+                tx.live_only();
                 return;
             }
-            let w = ((ev.x - LEFT_M) / step) as usize;
-            let r = ((ev.y - TOP_M) / step) as usize;
-            if w < 52 && r < 7 {
-                s.hover.heatmap = Some(w * 7 + r);
-            } else {
-                s.hover.heatmap = None;
-            }
+            s.hover.heatmap = next;
         })
-        .on_hover_change(|s: &mut AppState, hovering, _tx| {
-            if !hovering {
-                s.hover.heatmap = None;
+        .on_hover_change(|s: &mut AppState, hovering, tx| {
+            let next = if hovering { s.hover.heatmap } else { None };
+            if s.hover.heatmap == next {
+                tx.live_only();
+                return;
             }
+            s.hover.heatmap = next;
         });
 
     let footer_left = el()

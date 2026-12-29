@@ -70,17 +70,35 @@ fn error_mark(s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
     )
 }
 
-fn circle_fill(mut s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
-    let mut p = Path::new();
-    let steps = 16usize;
-    for i in 0..steps {
-        let a = i as f32 * std::f32::consts::TAU / steps as f32;
-        let pt = [cx + a.cos() * r, cy + a.sin() * r];
-        p = if i == 0 { p.move_to(pt) } else { p.line_to(pt) };
+const COS_PI_8: f32 = 0.923_879_5;
+const SIN_PI_8: f32 = 0.382_683_43;
+const SQRT1_2: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+const UNIT_CIRCLE_16: [[f32; 2]; 16] = [
+    [1.0, 0.0],
+    [COS_PI_8, SIN_PI_8],
+    [SQRT1_2, SQRT1_2],
+    [SIN_PI_8, COS_PI_8],
+    [0.0, 1.0],
+    [-SIN_PI_8, COS_PI_8],
+    [-SQRT1_2, SQRT1_2],
+    [-COS_PI_8, SIN_PI_8],
+    [-1.0, 0.0],
+    [-COS_PI_8, -SIN_PI_8],
+    [-SQRT1_2, -SQRT1_2],
+    [-SIN_PI_8, -COS_PI_8],
+    [0.0, -1.0],
+    [SIN_PI_8, -COS_PI_8],
+    [SQRT1_2, -SQRT1_2],
+    [COS_PI_8, -SIN_PI_8],
+];
+
+fn circle_fill(s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
+    let mut p = Path::new().move_to([cx + UNIT_CIRCLE_16[0][0] * r, cy + UNIT_CIRCLE_16[0][1] * r]);
+    for &[ux, uy] in &UNIT_CIRCLE_16[1..] {
+        p = p.line_to([cx + ux * r, cy + uy * r]);
     }
-    p = p.close();
-    s = s.fill_path(&p, color);
-    s
+    s.fill_path(&p.close(), color)
 }
 
 pub fn result_chart_view(
@@ -419,35 +437,39 @@ pub fn result_chart_view(
         .h(CHART_H)
         .child(el().w(chart_w).h(CHART_H).shape(shape))
         .child(overlay)
-        .on_pointer_move_local(move |s: &mut AppState, ev, _tx| {
+        .on_pointer_move_local(move |s: &mut AppState, ev, tx| {
             let samples = s.engine.timeline();
-            if samples.is_empty() {
-                s.hover.chart = None;
-                return;
-            }
             let pw = (ev.w - LEFT_M - RIGHT_M).max(120.0);
-            let piw = (pw - 2.0 * SIDE_PAD).max(40.0);
-            if ev.x < LEFT_M - 8.0 || ev.x > LEFT_M + pw + 8.0 {
-                s.hover.chart = None;
+            let next = if samples.is_empty() || ev.x < LEFT_M - 8.0 || ev.x > LEFT_M + pw + 8.0 {
+                None
+            } else {
+                let piw = (pw - 2.0 * SIDE_PAD).max(40.0);
+                let min_s = samples.iter().map(|p| p.second).min().unwrap_or(1);
+                let max_s = samples.iter().map(|p| p.second).max().unwrap_or(1);
+                let mut closest = 0usize;
+                let mut min_dist = f32::MAX;
+                for (i, sample) in samples.iter().enumerate() {
+                    let sx = sample_x(sample.second, min_s, max_s, piw);
+                    let d = (ev.x - sx).abs();
+                    if d < min_dist {
+                        min_dist = d;
+                        closest = i;
+                    }
+                }
+                Some(closest)
+            };
+            if s.hover.chart == next {
+                tx.live_only();
                 return;
             }
-            let min_s = samples.iter().map(|p| p.second).min().unwrap_or(1);
-            let max_s = samples.iter().map(|p| p.second).max().unwrap_or(1);
-            let mut closest = 0usize;
-            let mut min_dist = f32::MAX;
-            for (i, sample) in samples.iter().enumerate() {
-                let sx = sample_x(sample.second, min_s, max_s, piw);
-                let d = (ev.x - sx).abs();
-                if d < min_dist {
-                    min_dist = d;
-                    closest = i;
-                }
-            }
-            s.hover.chart = Some(closest);
+            s.hover.chart = next;
         })
-        .on_hover_change(|s: &mut AppState, hovering, _tx| {
-            if !hovering {
-                s.hover.chart = None;
+        .on_hover_change(|s: &mut AppState, hovering, tx| {
+            let next = if hovering { s.hover.chart } else { None };
+            if s.hover.chart == next {
+                tx.live_only();
+                return;
             }
+            s.hover.chart = next;
         })
 }
