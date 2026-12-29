@@ -23,7 +23,6 @@ pub struct Theme {
     pub accent: Color,
     pub accent_fg: Color,
     pub subtle_fg: Color,
-    pub swatch_fg: Color,
     pub error: Color,
     pub overflow: Color,
 }
@@ -130,24 +129,7 @@ fn mix_srgb(a: u32, b: u32, weight_b: f32) -> Color {
     Color::srgb_u8(ch(16), ch(8), ch(0))
 }
 
-fn swatch_ink(text: u32, bg: u32) -> Color {
-    let lt = relative_luminance(text);
-    let lb = relative_luminance(bg);
-    if contrast_ratio(lt, lb) >= 4.0 {
-        return rgb(text);
-    }
-    let dark = 0x16181a;
-    let light = 0xf8f8f2;
-    if contrast_ratio(lb, relative_luminance(dark)) >= contrast_ratio(lb, relative_luminance(light))
-    {
-        rgb(dark)
-    } else {
-        rgb(light)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn make_theme(
+struct ThemeSpec {
     id: &'static str,
     name: &'static str,
     description: &'static str,
@@ -162,26 +144,27 @@ fn make_theme(
     accent: u32,
     error: u32,
     overflow: u32,
-) -> Theme {
+}
+
+fn make_theme(spec: ThemeSpec) -> Theme {
     Theme {
-        id,
-        name,
-        description,
-        bg: rgb(bg),
-        surface: rgb(surface),
-        sub_surface: rgb(sub_surface),
-        border: rgba(border_hex, border_alpha),
-        card_bg: mix_srgb(bg, surface, 0.28),
-        card_hover_bg: mix_srgb(bg, surface, 0.55),
-        text: rgb(text),
-        text_muted: rgb(text_muted),
-        text_subtle: rgb(text_subtle),
-        accent: rgb(accent),
-        accent_fg: accent_ink(accent, bg),
-        subtle_fg: accent_ink(text_subtle, bg),
-        swatch_fg: swatch_ink(text, bg),
-        error: rgb(error),
-        overflow: rgb(overflow),
+        id: spec.id,
+        name: spec.name,
+        description: spec.description,
+        bg: rgb(spec.bg),
+        surface: rgb(spec.surface),
+        sub_surface: rgb(spec.sub_surface),
+        border: rgba(spec.border_hex, spec.border_alpha),
+        card_bg: mix_srgb(spec.bg, spec.surface, 0.28),
+        card_hover_bg: mix_srgb(spec.bg, spec.surface, 0.55),
+        text: rgb(spec.text),
+        text_muted: rgb(spec.text_muted),
+        text_subtle: rgb(spec.text_subtle),
+        accent: rgb(spec.accent),
+        accent_fg: accent_ink(spec.accent, spec.bg),
+        subtle_fg: accent_ink(spec.text_subtle, spec.bg),
+        error: rgb(spec.error),
+        overflow: rgb(spec.overflow),
     }
 }
 
@@ -189,310 +172,310 @@ pub fn themes() -> &'static [Theme; 19] {
     static CACHE: OnceLock<[Theme; 19]> = OnceLock::new();
     CACHE.get_or_init(|| {
         [
-            make_theme(
-                "monochrome",
-                "Monochrome",
-                "Soft matte charcoal and brushed silver grayscale",
-                0x1b1b1b,
-                0x242424,
-                0x303030,
-                0xd4d4d4,
-                0.10,
-                0xdcdcdc,
-                0x6e6e6e,
-                0x8c8c8c,
-                0xc8c8c8,
-                0xc27070,
-                0xb56868,
-            ),
-            make_theme(
-                "serika-dark",
-                "Serika Dark",
-                "Classic Monkeytype yellow gold on charcoal",
-                0x1e1e1e,
-                0x2c2e31,
-                0x3b3e42,
-                0xffffff,
-                0.08,
-                0xe6e6e6,
-                0x646669,
-                0x7f849c,
-                0xe2b714,
-                0xe06c75,
-                0xca4754,
-            ),
-            make_theme(
-                "tokyo-night",
-                "Tokyo Night",
-                "Dark indigo theme celebrating downtown Tokyo",
-                0x1a1b26,
-                0x24283b,
-                0x2f3549,
-                0x7aa2f7,
-                0.18,
-                0xc0caf5,
-                0x565f89,
-                0x7aa2f7,
-                0x7aa2f7,
-                0xf7768e,
-                0xdb4b4b,
-            ),
-            make_theme(
-                "catppuccin-mocha",
-                "Catppuccin Mocha",
-                "Soothing pastel dark theme with lavender mauve accent",
-                0x1e1e2e,
-                0x313244,
-                0x45475a,
-                0xcdd6f4,
-                0.12,
-                0xcdd6f4,
-                0x6c7086,
-                0xa6adc8,
-                0xcba6f7,
-                0xf38ba8,
-                0xeba0ac,
-            ),
-            make_theme(
-                "one-dark-pro",
-                "One Dark Pro",
-                "Atom-inspired iconic developer theme with deep dark and blue tint",
-                0x21252b,
-                0x232a36,
-                0x2c3545,
-                0x61afef,
-                0.18,
-                0xabb2bf,
-                0x5c6370,
-                0x7f849c,
-                0x61afef,
-                0xe06c75,
-                0xbe5046,
-            ),
-            make_theme(
-                "dracula",
-                "Dracula",
-                "Famous dark theme with electric purple and vibrant pink",
-                0x282a36,
-                0x343746,
-                0x44475a,
-                0xbd93f9,
-                0.18,
-                0xf8f8f2,
-                0x6272a4,
-                0x8be9fd,
-                0xbd93f9,
-                0xff5555,
-                0xff5555,
-            ),
-            make_theme(
-                "nord",
-                "Nord",
-                "Arctic, north-bluish clean and elegant color palette",
-                0x2e3440,
-                0x3b4252,
-                0x434c5e,
-                0x88c0d0,
-                0.18,
-                0xeceff4,
-                0x6c7a96,
-                0x8ca9c7,
-                0x88c0d0,
-                0xe5828b,
-                0xd08770,
-            ),
-            make_theme(
-                "gruvbox-dark",
-                "Gruvbox Dark",
-                "Retro groove warm colors with sunny gold accent",
-                0x282828,
-                0x3c3836,
-                0x504945,
-                0xfabd2f,
-                0.18,
-                0xebdbb2,
-                0x928374,
-                0xa89984,
-                0xfabd2f,
-                0xfb604b,
-                0xe05246,
-            ),
-            make_theme(
-                "everforest",
-                "Everforest",
-                "Warm green-tinted forest palette designed for calm readability",
-                0x2d353b,
-                0x343f44,
-                0x3d484d,
-                0xa7c080,
-                0.18,
-                0xd3c6aa,
-                0x7a8478,
-                0x9da9a0,
-                0xa7c080,
-                0xe67e80,
-                0xe69875,
-            ),
-            make_theme(
-                "rose-pine",
-                "Rosé Pine",
-                "All natural pine, faux fur and cozy dark warmth",
-                0x191724,
-                0x1f1d2e,
-                0x26233a,
-                0xebbcba,
-                0.18,
-                0xe0def4,
-                0x6e6a86,
-                0x908caa,
-                0xebbcba,
-                0xeb6f92,
-                0xb4637a,
-            ),
-            make_theme(
-                "github",
-                "GitHub Dark",
-                "GitHub's classic dark theme with vibrant emerald green",
-                0x212830,
-                0x2d333b,
-                0x373e47,
-                0x41ce5c,
-                0.18,
-                0xccdae6,
-                0x788386,
-                0x8b949e,
-                0x41ce5c,
-                0xe86b66,
-                0xd95f5a,
-            ),
-            make_theme(
-                "iceberg-dark",
-                "Iceberg Dark",
-                "Crisp cold slate with frosty icy blue accent",
-                0x161821,
-                0x1e2132,
-                0x272c42,
-                0x84a0c6,
-                0.18,
-                0xc6c8d1,
-                0x595e76,
-                0x6b7089,
-                0x84a0c6,
-                0xe27878,
-                0xe2a478,
-            ),
-            make_theme(
-                "lime",
-                "Lime",
-                "Punchy fresh lime green on sleek industrial slate",
-                0x242a2e,
-                0x2f373c,
-                0x3b444a,
-                0x93c247,
-                0.22,
-                0xe6edf3,
-                0x7c8a94,
-                0x9aa8b2,
-                0x93c247,
-                0xf2705a,
-                0xd9534f,
-            ),
-            make_theme(
-                "superuser",
-                "Superuser",
-                "Cyberpunk hacker dark with glowing neon mint accent",
-                0x262a33,
-                0x1f232c,
-                0x2d323d,
-                0x43ffaf,
-                0.18,
-                0xe5f7ef,
-                0x5a7080,
-                0x738b9e,
-                0x43ffaf,
-                0xff5f5f,
-                0xe85858,
-            ),
-            make_theme(
-                "terminal",
-                "Terminal",
-                "Vintage UNIX console with classic phosphor green",
-                0x191a1b,
-                0x222425,
-                0x2c2e30,
-                0x79a617,
-                0.18,
-                0xe7eae0,
-                0x5c5f63,
-                0x808489,
-                0x79a617,
-                0xe05a5a,
-                0xc44b4b,
-            ),
-            make_theme(
-                "lumon",
-                "Lumon",
-                "Sterile Severance-inspired MDR navy with fluorescent cyan",
-                0x1b2d40,
-                0x22384f,
-                0x2b445e,
-                0x6fb8e3,
-                0.20,
-                0xd6e2ee,
-                0x63829e,
-                0x86a9c6,
-                0x6fb8e3,
-                0xf07c86,
-                0xe06370,
-            ),
-            make_theme(
-                "paper",
-                "Paper",
-                "Soft matte light paper with crisp charcoal ink",
-                0xf4f2ed,
-                0xe9e6df,
-                0xdcd8cf,
-                0x1e1e1e,
-                0.12,
-                0x1f1f1d,
-                0x85827b,
-                0x5f5c55,
-                0x2c2b28,
-                0xb43c3c,
-                0xc7524a,
-            ),
-            make_theme(
-                "serika-light",
-                "Serika Light",
-                "Classic Monkeytype amber gold on soft warm gray",
-                0xe1e1e3,
-                0xd4d4d7,
-                0xc6c6ca,
-                0x323437,
-                0.14,
-                0x2b2d30,
-                0x76787d,
-                0x52555a,
-                0x7d5800,
-                0xa83232,
-                0xba4b3f,
-            ),
-            make_theme(
-                "catppuccin-latte",
-                "Catppuccin Latte",
-                "Soothing pastel light theme with royal blue accent",
-                0xeff1f5,
-                0xe0e4ec,
-                0xd2d6e0,
-                0x4c4f69,
-                0.14,
-                0x3c3f56,
-                0x7c7f93,
-                0x5c5f77,
-                0x1857d8,
-                0xc20f35,
-                0xd20f39,
-            ),
+            make_theme(ThemeSpec {
+                id: "monochrome",
+                name: "Monochrome",
+                description: "Soft matte charcoal and brushed silver grayscale",
+                bg: 0x1b1b1b,
+                surface: 0x242424,
+                sub_surface: 0x303030,
+                border_hex: 0xd4d4d4,
+                border_alpha: 0.10,
+                text: 0xdcdcdc,
+                text_muted: 0x6e6e6e,
+                text_subtle: 0x8c8c8c,
+                accent: 0xc8c8c8,
+                error: 0xc27070,
+                overflow: 0xb56868,
+            }),
+            make_theme(ThemeSpec {
+                id: "serika-dark",
+                name: "Serika Dark",
+                description: "Classic Monkeytype yellow gold on charcoal",
+                bg: 0x1e1e1e,
+                surface: 0x2c2e31,
+                sub_surface: 0x3b3e42,
+                border_hex: 0xffffff,
+                border_alpha: 0.08,
+                text: 0xe6e6e6,
+                text_muted: 0x646669,
+                text_subtle: 0x7f849c,
+                accent: 0xe2b714,
+                error: 0xe06c75,
+                overflow: 0xca4754,
+            }),
+            make_theme(ThemeSpec {
+                id: "tokyo-night",
+                name: "Tokyo Night",
+                description: "Dark indigo theme celebrating downtown Tokyo",
+                bg: 0x1a1b26,
+                surface: 0x24283b,
+                sub_surface: 0x2f3549,
+                border_hex: 0x7aa2f7,
+                border_alpha: 0.18,
+                text: 0xc0caf5,
+                text_muted: 0x565f89,
+                text_subtle: 0x7aa2f7,
+                accent: 0x7aa2f7,
+                error: 0xf7768e,
+                overflow: 0xdb4b4b,
+            }),
+            make_theme(ThemeSpec {
+                id: "catppuccin-mocha",
+                name: "Catppuccin Mocha",
+                description: "Soothing pastel dark theme with lavender mauve accent",
+                bg: 0x1e1e2e,
+                surface: 0x313244,
+                sub_surface: 0x45475a,
+                border_hex: 0xcdd6f4,
+                border_alpha: 0.12,
+                text: 0xcdd6f4,
+                text_muted: 0x6c7086,
+                text_subtle: 0xa6adc8,
+                accent: 0xcba6f7,
+                error: 0xf38ba8,
+                overflow: 0xeba0ac,
+            }),
+            make_theme(ThemeSpec {
+                id: "one-dark-pro",
+                name: "One Dark Pro",
+                description: "Atom-inspired iconic developer theme with deep dark and blue tint",
+                bg: 0x21252b,
+                surface: 0x232a36,
+                sub_surface: 0x2c3545,
+                border_hex: 0x61afef,
+                border_alpha: 0.18,
+                text: 0xabb2bf,
+                text_muted: 0x5c6370,
+                text_subtle: 0x7f849c,
+                accent: 0x61afef,
+                error: 0xe06c75,
+                overflow: 0xbe5046,
+            }),
+            make_theme(ThemeSpec {
+                id: "dracula",
+                name: "Dracula",
+                description: "Famous dark theme with electric purple and vibrant pink",
+                bg: 0x282a36,
+                surface: 0x343746,
+                sub_surface: 0x44475a,
+                border_hex: 0xbd93f9,
+                border_alpha: 0.18,
+                text: 0xf8f8f2,
+                text_muted: 0x6272a4,
+                text_subtle: 0x8be9fd,
+                accent: 0xbd93f9,
+                error: 0xff5555,
+                overflow: 0xff5555,
+            }),
+            make_theme(ThemeSpec {
+                id: "nord",
+                name: "Nord",
+                description: "Arctic, north-bluish clean and elegant color palette",
+                bg: 0x2e3440,
+                surface: 0x3b4252,
+                sub_surface: 0x434c5e,
+                border_hex: 0x88c0d0,
+                border_alpha: 0.18,
+                text: 0xeceff4,
+                text_muted: 0x6c7a96,
+                text_subtle: 0x8ca9c7,
+                accent: 0x88c0d0,
+                error: 0xe5828b,
+                overflow: 0xd08770,
+            }),
+            make_theme(ThemeSpec {
+                id: "gruvbox-dark",
+                name: "Gruvbox Dark",
+                description: "Retro groove warm colors with sunny gold accent",
+                bg: 0x282828,
+                surface: 0x3c3836,
+                sub_surface: 0x504945,
+                border_hex: 0xfabd2f,
+                border_alpha: 0.18,
+                text: 0xebdbb2,
+                text_muted: 0x928374,
+                text_subtle: 0xa89984,
+                accent: 0xfabd2f,
+                error: 0xfb604b,
+                overflow: 0xe05246,
+            }),
+            make_theme(ThemeSpec {
+                id: "everforest",
+                name: "Everforest",
+                description: "Warm green-tinted forest palette designed for calm readability",
+                bg: 0x2d353b,
+                surface: 0x343f44,
+                sub_surface: 0x3d484d,
+                border_hex: 0xa7c080,
+                border_alpha: 0.18,
+                text: 0xd3c6aa,
+                text_muted: 0x7a8478,
+                text_subtle: 0x9da9a0,
+                accent: 0xa7c080,
+                error: 0xe67e80,
+                overflow: 0xe69875,
+            }),
+            make_theme(ThemeSpec {
+                id: "rose-pine",
+                name: "Rosé Pine",
+                description: "All natural pine, faux fur and cozy dark warmth",
+                bg: 0x191724,
+                surface: 0x1f1d2e,
+                sub_surface: 0x26233a,
+                border_hex: 0xebbcba,
+                border_alpha: 0.18,
+                text: 0xe0def4,
+                text_muted: 0x6e6a86,
+                text_subtle: 0x908caa,
+                accent: 0xebbcba,
+                error: 0xeb6f92,
+                overflow: 0xb4637a,
+            }),
+            make_theme(ThemeSpec {
+                id: "github",
+                name: "GitHub Dark",
+                description: "GitHub's classic dark theme with vibrant emerald green",
+                bg: 0x212830,
+                surface: 0x2d333b,
+                sub_surface: 0x373e47,
+                border_hex: 0x41ce5c,
+                border_alpha: 0.18,
+                text: 0xccdae6,
+                text_muted: 0x788386,
+                text_subtle: 0x8b949e,
+                accent: 0x41ce5c,
+                error: 0xe86b66,
+                overflow: 0xd95f5a,
+            }),
+            make_theme(ThemeSpec {
+                id: "iceberg-dark",
+                name: "Iceberg Dark",
+                description: "Crisp cold slate with frosty icy blue accent",
+                bg: 0x161821,
+                surface: 0x1e2132,
+                sub_surface: 0x272c42,
+                border_hex: 0x84a0c6,
+                border_alpha: 0.18,
+                text: 0xc6c8d1,
+                text_muted: 0x595e76,
+                text_subtle: 0x6b7089,
+                accent: 0x84a0c6,
+                error: 0xe27878,
+                overflow: 0xe2a478,
+            }),
+            make_theme(ThemeSpec {
+                id: "lime",
+                name: "Lime",
+                description: "Punchy fresh lime green on sleek industrial slate",
+                bg: 0x242a2e,
+                surface: 0x2f373c,
+                sub_surface: 0x3b444a,
+                border_hex: 0x93c247,
+                border_alpha: 0.22,
+                text: 0xe6edf3,
+                text_muted: 0x7c8a94,
+                text_subtle: 0x9aa8b2,
+                accent: 0x93c247,
+                error: 0xf2705a,
+                overflow: 0xd9534f,
+            }),
+            make_theme(ThemeSpec {
+                id: "superuser",
+                name: "Superuser",
+                description: "Cyberpunk hacker dark with glowing neon mint accent",
+                bg: 0x262a33,
+                surface: 0x1f232c,
+                sub_surface: 0x2d323d,
+                border_hex: 0x43ffaf,
+                border_alpha: 0.18,
+                text: 0xe5f7ef,
+                text_muted: 0x5a7080,
+                text_subtle: 0x738b9e,
+                accent: 0x43ffaf,
+                error: 0xff5f5f,
+                overflow: 0xe85858,
+            }),
+            make_theme(ThemeSpec {
+                id: "terminal",
+                name: "Terminal",
+                description: "Vintage UNIX console with classic phosphor green",
+                bg: 0x191a1b,
+                surface: 0x222425,
+                sub_surface: 0x2c2e30,
+                border_hex: 0x79a617,
+                border_alpha: 0.18,
+                text: 0xe7eae0,
+                text_muted: 0x5c5f63,
+                text_subtle: 0x808489,
+                accent: 0x79a617,
+                error: 0xe05a5a,
+                overflow: 0xc44b4b,
+            }),
+            make_theme(ThemeSpec {
+                id: "lumon",
+                name: "Lumon",
+                description: "Sterile Severance-inspired MDR navy with fluorescent cyan",
+                bg: 0x1b2d40,
+                surface: 0x22384f,
+                sub_surface: 0x2b445e,
+                border_hex: 0x6fb8e3,
+                border_alpha: 0.20,
+                text: 0xd6e2ee,
+                text_muted: 0x63829e,
+                text_subtle: 0x86a9c6,
+                accent: 0x6fb8e3,
+                error: 0xf07c86,
+                overflow: 0xe06370,
+            }),
+            make_theme(ThemeSpec {
+                id: "paper",
+                name: "Paper",
+                description: "Soft matte light paper with crisp charcoal ink",
+                bg: 0xf4f2ed,
+                surface: 0xe9e6df,
+                sub_surface: 0xdcd8cf,
+                border_hex: 0x1e1e1e,
+                border_alpha: 0.12,
+                text: 0x1f1f1d,
+                text_muted: 0x85827b,
+                text_subtle: 0x5f5c55,
+                accent: 0x2c2b28,
+                error: 0xb43c3c,
+                overflow: 0xc7524a,
+            }),
+            make_theme(ThemeSpec {
+                id: "serika-light",
+                name: "Serika Light",
+                description: "Classic Monkeytype amber gold on soft warm gray",
+                bg: 0xe1e1e3,
+                surface: 0xd4d4d7,
+                sub_surface: 0xc6c6ca,
+                border_hex: 0x323437,
+                border_alpha: 0.14,
+                text: 0x2b2d30,
+                text_muted: 0x76787d,
+                text_subtle: 0x52555a,
+                accent: 0x7d5800,
+                error: 0xa83232,
+                overflow: 0xba4b3f,
+            }),
+            make_theme(ThemeSpec {
+                id: "catppuccin-latte",
+                name: "Catppuccin Latte",
+                description: "Soothing pastel light theme with royal blue accent",
+                bg: 0xeff1f5,
+                surface: 0xe0e4ec,
+                sub_surface: 0xd2d6e0,
+                border_hex: 0x4c4f69,
+                border_alpha: 0.14,
+                text: 0x3c3f56,
+                text_muted: 0x7c7f93,
+                text_subtle: 0x5c5f77,
+                accent: 0x1857d8,
+                error: 0xc20f35,
+                overflow: 0xd20f39,
+            }),
         ]
     })
 }
@@ -803,11 +786,8 @@ fn color_to_rgb_u32(c: Color) -> u32 {
 
 /// Parses `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (with or without leading `#`).
 pub fn parse_hex_color(raw: &str) -> Option<(u32, Option<f32>)> {
-    let s = raw
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'')
-        .strip_prefix('#')
-        .unwrap_or_else(|| raw.trim().trim_matches(|c| c == '"' || c == '\''));
+    let trimmed = raw.trim().trim_matches(['"', '\'']);
+    let s = trimmed.strip_prefix('#').unwrap_or(trimmed);
     if !s.is_ascii() || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -858,68 +838,55 @@ impl ColorOverrides {
             let Some((key, val)) = line.split_once('=') else {
                 continue;
             };
-            let key = key.trim().to_ascii_lowercase();
+            let key = key.trim();
             let val = val.trim();
-            match key.as_str() {
-                "bg" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.bg = Some(hex);
-                    }
+            if key.eq_ignore_ascii_case("bg") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.bg = Some(hex);
                 }
-                "surface" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.surface = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("surface") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.surface = Some(hex);
                 }
-                "sub_surface" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.sub_surface = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("sub_surface") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.sub_surface = Some(hex);
                 }
-                "border" => {
-                    if let Some(parsed) = parse_hex_color(val) {
-                        out.border = Some(parsed);
-                    }
+            } else if key.eq_ignore_ascii_case("border") {
+                if let Some(parsed) = parse_hex_color(val) {
+                    out.border = Some(parsed);
                 }
-                "border_alpha" => {
-                    let clean = val.trim_matches(|c| c == '"' || c == '\'');
-                    if let Ok(a) = clean.parse::<f32>()
-                        && a.is_finite()
-                    {
-                        out.border_alpha = Some(a.clamp(0.0, 1.0));
-                    }
+            } else if key.eq_ignore_ascii_case("border_alpha") {
+                let clean = val.trim_matches(['"', '\'']);
+                if let Ok(a) = clean.parse::<f32>()
+                    && a.is_finite()
+                {
+                    out.border_alpha = Some(a.clamp(0.0, 1.0));
                 }
-                "text" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.text = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("text") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.text = Some(hex);
                 }
-                "text_muted" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.text_muted = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("text_muted") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.text_muted = Some(hex);
                 }
-                "text_subtle" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.text_subtle = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("text_subtle") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.text_subtle = Some(hex);
                 }
-                "accent" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.accent = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("accent") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.accent = Some(hex);
                 }
-                "error" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.error = Some(hex);
-                    }
+            } else if key.eq_ignore_ascii_case("error") {
+                if let Some((hex, _)) = parse_hex_color(val) {
+                    out.error = Some(hex);
                 }
-                "overflow" => {
-                    if let Some((hex, _)) = parse_hex_color(val) {
-                        out.overflow = Some(hex);
-                    }
-                }
-                _ => {}
+            } else if key.eq_ignore_ascii_case("overflow")
+                && let Some((hex, _)) = parse_hex_color(val)
+            {
+                out.overflow = Some(hex);
             }
         }
         out
@@ -941,7 +908,6 @@ impl ColorOverrides {
         let surface_hex = self
             .surface
             .unwrap_or_else(|| color_to_rgb_u32(base.surface));
-        let text_hex = self.text.unwrap_or_else(|| color_to_rgb_u32(base.text));
         let subtle_hex = self
             .text_subtle
             .unwrap_or_else(|| color_to_rgb_u32(base.text_subtle));
@@ -983,9 +949,6 @@ impl ColorOverrides {
         }
         if self.text_subtle.is_some() || self.bg.is_some() {
             theme.subtle_fg = accent_ink(subtle_hex, bg_hex);
-        }
-        if self.text.is_some() || self.bg.is_some() {
-            theme.swatch_fg = swatch_ink(text_hex, bg_hex);
         }
         if let Some(hex) = self.error {
             theme.error = rgb(hex);
@@ -1089,7 +1052,6 @@ mod tests {
             let overflow_cr = color_contrast(t.overflow, t.bg);
             let accent_fg_cr = color_contrast(t.accent_fg, t.accent);
             let subtle_fg_cr = color_contrast(t.subtle_fg, t.text_subtle);
-            let swatch_fg_cr = color_contrast(t.swatch_fg, t.bg);
             let surface_text_cr = color_contrast(t.text, t.surface);
 
             assert!(text_cr >= 4.5, "{}: text/bg {text_cr:.2} < 4.5", t.id);
@@ -1115,11 +1077,6 @@ mod tests {
             assert!(
                 subtle_fg_cr >= 4.5,
                 "{}: subtle_fg/text_subtle {subtle_fg_cr:.2} < 4.5",
-                t.id
-            );
-            assert!(
-                swatch_fg_cr >= 4.0,
-                "{}: swatch_fg/bg {swatch_fg_cr:.2} < 4.0",
                 t.id
             );
         }
