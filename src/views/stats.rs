@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use rune::tok::Family;
 use rune::{
     Anim, Color, Cursor, El, ScrollSpec, Span, Transition, Tx, col, el, icon, rich, row, text,
@@ -287,14 +289,13 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             )
             .child(r)
     };
-    let mut pb_scope_parts = vec![s.config.language.replace('_', " ")];
-    if s.config.punctuation {
-        pb_scope_parts.push("punc".to_owned());
-    }
-    if s.config.numbers {
-        pb_scope_parts.push("num".to_owned());
-    }
-    let pb_scope_label = pb_scope_parts.join(" · ");
+    let lang_lbl = crate::engine::format_language_label(&s.config.language);
+    let pb_scope_label = match (s.config.punctuation, s.config.numbers) {
+        (false, false) => lang_lbl.into_owned(),
+        (true, false) => format!("{lang_lbl} · punc"),
+        (false, true) => format!("{lang_lbl} · num"),
+        (true, true) => format!("{lang_lbl} · punc · num"),
+    };
     let pb_section = col()
         .w_full()
         .gap(8.0)
@@ -583,24 +584,25 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 "zen" => "zen".to_owned(),
                 _ => format!("time {}s", item.mode_limit),
             };
-            let chars_str = format!(
-                "{}/{}/{}/{}",
-                item.correct_chars, item.incorrect_chars, item.extra_chars, item.missed_chars
-            );
+            let mut chars_str = String::with_capacity(16);
             let mut c_spans = Vec::with_capacity(7);
-            let mut pos = 0usize;
-            for (seg, col) in [
-                (item.correct_chars.to_string(), theme.text),
-                ("/".to_owned(), theme.text_muted),
-                (item.incorrect_chars.to_string(), theme.error),
-                ("/".to_owned(), theme.text_muted),
-                (item.extra_chars.to_string(), theme.overflow),
-                ("/".to_owned(), theme.text_muted),
-                (item.missed_chars.to_string(), theme.text_subtle),
-            ] {
-                let len = seg.len();
-                c_spans.push(Span::new(pos, pos + len).color(col));
-                pos += len;
+            for (idx_seg, (val, col)) in [
+                (item.correct_chars, theme.text),
+                (item.incorrect_chars, theme.error),
+                (item.extra_chars, theme.overflow),
+                (item.missed_chars, theme.text_subtle),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if idx_seg > 0 {
+                    let slash_start = chars_str.len();
+                    chars_str.push('/');
+                    c_spans.push(Span::new(slash_start, chars_str.len()).color(theme.text_muted));
+                }
+                let start = chars_str.len();
+                let _ = write!(chars_str, "{val}");
+                c_spans.push(Span::new(start, chars_str.len()).color(col));
             }
             let mut hr = row()
                 .key(format!("hist-row-{idx}"))

@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::config::GhostCursorMode;
 use crate::engine::{EngineState, TestMode};
 use crate::state::AppState;
+use crate::stats::TestScope;
 
 const GHOST_WRAP_SECS: f64 = 0.115;
 
@@ -68,15 +69,17 @@ impl AppState {
             self.ghost_track = None;
             return;
         }
-        let limit = self.config.active_limit();
+        let limit = self.config.active_limit() as u32;
         self.ghost_cursor_wpm = self.stats.ghost_cursor_wpm(
             self.config.ghost_cursor,
             self.config.ghost_cursor_speed,
-            self.config.mode.as_str(),
-            limit,
-            &self.config.language,
-            self.config.punctuation,
-            self.config.numbers,
+            TestScope {
+                mode: self.config.mode,
+                limit,
+                language: &self.config.language,
+                punctuation: self.config.punctuation,
+                numbers: self.config.numbers,
+            },
         );
         self.ghost_track = None;
     }
@@ -194,12 +197,7 @@ impl AppState {
             return;
         }
         let arena_w = self.arena_width();
-        let remaining_space = arena_w - self.layout_cache.max_line_w;
-        let effective_margin = if remaining_space > 0.0 && self.layout_cache.max_line_w > 0.0 {
-            (remaining_space / 2.0).floor().max(4.0)
-        } else {
-            4.0
-        };
+        let effective_margin = self.layout_cache.effective_margin(arena_w);
         let char_w = self
             .layout_cache
             .char_width

@@ -7,7 +7,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, params};
 
 use crate::config::GhostCursorMode;
-use crate::engine::{Engine, TIME_LIMITS, WORD_LIMITS};
+use crate::engine::{Engine, TIME_LIMITS, TestMode, WORD_LIMITS};
+
+#[derive(Clone, Copy, Debug)]
+pub struct TestScope<'a> {
+    pub mode: TestMode,
+    pub limit: u32,
+    pub language: &'a str,
+    pub punctuation: bool,
+    pub numbers: bool,
+}
 
 #[derive(Clone, Debug)]
 pub struct TestResultItem {
@@ -91,8 +100,13 @@ pub struct StatsStore {
     last_error: Option<String>,
 }
 
-const STANDARD_RESULT_FILTER: &str =
-    "((mode = 'words' AND mode_limit >= 10) OR (mode = 'time' AND mode_limit >= 15))";
+macro_rules! standard_result_filter {
+    () => {
+        "((mode = 'words' AND mode_limit >= 10) OR (mode = 'time' AND mode_limit >= 15))"
+    };
+}
+
+const STANDARD_RESULT_FILTER: &str = standard_result_filter!();
 const ACTIVITY_TZ_BUFFER_SECS: i64 = 2 * 86_400;
 const DAILY_ACTIVITY_SQL: &str = "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
      FROM test_results \
@@ -203,9 +217,13 @@ impl StatsStore {
         let punc = i32::from(engine.punctuation_enabled);
         let num = i32::from(engine.numbers_enabled);
 
-        let prev_max: f64 = conn
-            .query_row(
+        let mut max_stmt = conn
+            .prepare_cached(
                 "SELECT MAX(wpm) FROM test_results WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
+            )
+            .map_err(|e| format!("Failed to prepare personal best query: {e}"))?;
+        let prev_max: f64 = max_stmt
+            .query_row(
                 params![mode_str, limit, engine.language, punc, num],
                 |row| row.get::<_, Option<f64>>(0),
             )
@@ -214,11 +232,15 @@ impl StatsStore {
 
         let is_pb = wpm > 0.0 && (prev_max <= 0.0 || wpm > prev_max);
 
-        conn.execute(
-            "INSERT INTO test_results \
-             (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);",
-            params![
+        let mut insert_stmt = conn
+            .prepare_cached(
+                "INSERT INTO test_results \
+                 (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);",
+            )
+            .map_err(|e| format!("Failed to prepare save test result query: {e}"))?;
+        insert_stmt
+            .execute(params![
                 now_sec,
                 mode_str,
                 limit,
@@ -234,9 +256,8 @@ impl StatsStore {
                 chars.missed as i32,
                 punc,
                 num,
-            ],
-        )
-        .map_err(|e| format!("Failed to save test result: {e}"))?;
+            ])
+            .map_err(|e| format!("Failed to save test result: {e}"))?;
 
         Ok(RecordedResult {
             is_pb,
@@ -244,33 +265,32 @@ impl StatsStore {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn ghost_cursor_wpm(
         &self,
-        ghost_mode: GhostCursorMode,
-        custom_speed: u32,
-        test_mode: &str,
-        limit: usize,
-        language: &str,
-        punctuation: bool,
-        numbers: bool,
+        target_mode: GhostCursorMode,
+        custom_wpm: u32,
+        scope: TestScope<'_>,
     ) -> f64 {
-        match ghost_mode {
+        match target_mode {
             GhostCursorMode::Off => 0.0,
-            GhostCursorMode::Custom => custom_speed as f64,
+            GhostCursorMode::Custom => f64::from(custom_wpm),
             GhostCursorMode::Pb => {
                 let Ok(conn) = self.require_conn() else {
                     return 0.0;
                 };
-                conn.query_row(
+                let Ok(mut stmt) = conn.prepare_cached(
                     "SELECT MAX(wpm) FROM test_results \
                      WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
+                ) else {
+                    return 0.0;
+                };
+                stmt.query_row(
                     params![
-                        test_mode,
-                        limit as i32,
-                        language,
-                        i32::from(punctuation),
-                        i32::from(numbers)
+                        scope.mode.as_str(),
+                        scope.limit as i32,
+                        scope.language,
+                        i32::from(scope.punctuation),
+                        i32::from(scope.numbers)
                     ],
                     |row| row.get::<_, Option<f64>>(0),
                 )
@@ -282,11 +302,14 @@ impl StatsStore {
                 let Ok(conn) = self.require_conn() else {
                     return 0.0;
                 };
-                let sql = format!(
-                    "SELECT AVG(wpm) FROM (SELECT wpm FROM test_results \
-                     WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 10);"
-                );
-                conn.query_row(&sql, [], |row| row.get::<_, Option<f64>>(0))
+                let Ok(mut stmt) = conn.prepare_cached(concat!(
+                    "SELECT AVG(wpm) FROM (SELECT wpm FROM test_results WHERE ",
+                    standard_result_filter!(),
+                    " ORDER BY id DESC LIMIT 10);"
+                )) else {
+                    return 0.0;
+                };
+                stmt.query_row([], |row| row.get::<_, Option<f64>>(0))
                     .ok()
                     .flatten()
                     .unwrap_or(0.0)
@@ -299,11 +322,14 @@ impl StatsStore {
                     .duration_since(UNIX_EPOCH)
                     .map_or(0i64, |d| d.as_secs() as i64)
                     .saturating_sub(86_400);
-                let sql = format!(
-                    "SELECT MAX(wpm) FROM test_results \
-                     WHERE {STANDARD_RESULT_FILTER} AND timestamp >= ?1;"
-                );
-                conn.query_row(&sql, params![since], |row| row.get::<_, Option<f64>>(0))
+                let Ok(mut stmt) = conn.prepare_cached(concat!(
+                    "SELECT MAX(wpm) FROM test_results WHERE ",
+                    standard_result_filter!(),
+                    " AND timestamp >= ?1;"
+                )) else {
+                    return 0.0;
+                };
+                stmt.query_row(params![since], |row| row.get::<_, Option<f64>>(0))
                     .ok()
                     .flatten()
                     .unwrap_or(0.0)
@@ -312,11 +338,14 @@ impl StatsStore {
                 let Ok(conn) = self.require_conn() else {
                     return 0.0;
                 };
-                let sql = format!(
-                    "SELECT wpm FROM test_results \
-                     WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 1;"
-                );
-                conn.query_row(&sql, [], |row| row.get::<_, f64>(0))
+                let Ok(mut stmt) = conn.prepare_cached(concat!(
+                    "SELECT wpm FROM test_results WHERE ",
+                    standard_result_filter!(),
+                    " ORDER BY id DESC LIMIT 1;"
+                )) else {
+                    return 0.0;
+                };
+                stmt.query_row([], |row| row.get::<_, f64>(0))
                     .ok()
                     .unwrap_or(0.0)
             }
@@ -618,12 +647,18 @@ impl StatsStore {
                  FROM test_results ORDER BY day ASC;",
             )
             .map_err(|e| format!("Failed to prepare streak query: {e}"))?;
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
+        let mut rows = stmt
+            .query([])
             .map_err(|e| format!("Failed to query streaks: {e}"))?;
-        for row in rows {
-            let s = row.map_err(|e| format!("Failed to read streak row: {e}"))?;
-            if let Some((y, m, d)) = parse_iso_date(&s) {
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| format!("Failed to read streak row: {e}"))?
+        {
+            let s = row
+                .get_ref(0)
+                .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
+                .map_err(|e| format!("Failed to read streak row: {e}"))?;
+            if let Some((y, m, d)) = parse_iso_date(s) {
                 day_nums.push(days_from_civil(y, m, d));
             }
         }
@@ -702,53 +737,75 @@ impl StatsStore {
                      incorrect_chars, extra_chars, missed_chars FROM test_results ORDER BY id ASC;",
                 )
                 .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, i32>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, i32>(5)?,
-                        r.get::<_, i32>(6)?,
-                        r.get::<_, f64>(7)?,
-                        r.get::<_, f64>(8)?,
-                        r.get::<_, f64>(9)?,
-                        r.get::<_, f64>(10)?,
-                        r.get::<_, f64>(11)?,
-                        r.get::<_, i32>(12)?,
-                        r.get::<_, i32>(13)?,
-                        r.get::<_, i32>(14)?,
-                        r.get::<_, i32>(15)?,
-                    ))
-                })
-                .map_err(|e| e.to_string())?;
+            let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+            while let Some(r) = rows
+                .next()
+                .map_err(|e| format!("Failed to read export row: {e}"))?
+            {
+                let id: i64 = r
+                    .get(0)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let timestamp: i64 = r
+                    .get(1)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let mode = r
+                    .get_ref(2)
+                    .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let mode_limit: i32 = r
+                    .get(3)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let language = r
+                    .get_ref(4)
+                    .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let punctuation: i32 = r
+                    .get(5)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let numbers: i32 = r
+                    .get(6)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let wpm: f64 = r
+                    .get(7)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let raw_wpm: f64 = r
+                    .get(8)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let accuracy: f64 = r
+                    .get(9)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let consistency: f64 = r
+                    .get(10)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let elapsed_seconds: f64 = r
+                    .get(11)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let correct_chars: i32 = r
+                    .get(12)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let incorrect_chars: i32 = r
+                    .get(13)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let extra_chars: i32 = r
+                    .get(14)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
+                let missed_chars: i32 = r
+                    .get(15)
+                    .map_err(|e| format!("Failed to read export row: {e}"))?;
 
-            for row in rows {
-                let row = row.map_err(|e| format!("Failed to read export row: {e}"))?;
-                let date_str = format_local_timestamp(row.1, "%Y-%m-%d %H:%M:%S");
-                writeln!(
-                    writer,
-                    "{},{},{},{},{},{},{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}",
-                    row.0,
-                    row.1,
-                    csv_escape_field(&date_str),
-                    csv_escape_field(&row.2),
-                    row.3,
-                    csv_escape_field(&row.4),
-                    row.5,
-                    row.6,
-                    row.7,
-                    row.8,
-                    row.9,
-                    row.10,
-                    row.11,
-                    row.12,
-                    row.13,
-                    row.14,
-                    row.15
-                )
+                let date_str = format_local_timestamp(timestamp, "%Y-%m-%d %H:%M:%S");
+                (|| -> std::io::Result<()> {
+                    write!(writer, "{id},{timestamp},")?;
+                    write_csv_field(&mut writer, &date_str)?;
+                    writer.write_all(b",")?;
+                    write_csv_field(&mut writer, mode)?;
+                    write!(writer, ",{mode_limit},")?;
+                    write_csv_field(&mut writer, language)?;
+                    writeln!(
+                        writer,
+                        ",{punctuation},{numbers},{wpm:.2},{raw_wpm:.2},{accuracy:.2},{consistency:.2},{elapsed_seconds:.2},{correct_chars},{incorrect_chars},{extra_chars},{missed_chars}"
+                    )
+                })()
                 .map_err(|e| e.to_string())?;
                 count += 1;
             }
@@ -769,17 +826,38 @@ impl StatsStore {
     }
 }
 
-fn csv_escape_field(field: &str) -> String {
+fn write_csv_field(w: &mut impl Write, field: &str) -> std::io::Result<()> {
     let needs_prefix = matches!(
         field.as_bytes().first(),
         Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
     );
-    let escaped = field.replace('"', "\"\"");
     if needs_prefix {
-        format!("\"'{escaped}\"")
+        w.write_all(b"\"'")?;
     } else {
-        format!("\"{escaped}\"")
+        w.write_all(b"\"")?;
     }
+    let bytes = field.as_bytes();
+    let mut start = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'"' {
+            if i > start {
+                w.write_all(&bytes[start..i])?;
+            }
+            w.write_all(b"\"\"")?;
+            start = i + 1;
+        }
+    }
+    if start < bytes.len() {
+        w.write_all(&bytes[start..])?;
+    }
+    w.write_all(b"\"")
+}
+
+#[cfg(test)]
+fn csv_escape_field(field: &str) -> String {
+    let mut buf = Vec::with_capacity(field.len() + 3);
+    let _ = write_csv_field(&mut buf, field);
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
@@ -808,8 +886,7 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS idx_results_timestamp ON test_results (timestamp);
          DROP INDEX IF EXISTS idx_results_mode;",
     )?;
-    ensure_column_exists(conn, "punctuation", "INTEGER NOT NULL DEFAULT 0")?;
-    ensure_column_exists(conn, "numbers", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_modifier_columns(conn)?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_results_mode_lang_mods \
          ON test_results (mode, mode_limit, language, punctuation, numbers);
@@ -819,15 +896,29 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn ensure_column_exists(conn: &Connection, col_name: &str, col_def: &str) -> rusqlite::Result<()> {
-    let mut stmt = conn.prepare("PRAGMA table_info(test_results);")?;
-    let exists = stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .flatten()
-        .any(|name| name == col_name);
-    if !exists {
-        let sql = format!("ALTER TABLE test_results ADD COLUMN {col_name} {col_def};");
-        conn.execute_batch(&sql)?;
+fn ensure_modifier_columns(conn: &Connection) -> rusqlite::Result<()> {
+    let mut has_punctuation = false;
+    let mut has_numbers = false;
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(test_results);")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            match row.get_ref(1)?.as_str()? {
+                "punctuation" => has_punctuation = true,
+                "numbers" => has_numbers = true,
+                _ => {}
+            }
+        }
+    }
+    if !has_punctuation {
+        conn.execute_batch(
+            "ALTER TABLE test_results ADD COLUMN punctuation INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
+    if !has_numbers {
+        conn.execute_batch(
+            "ALTER TABLE test_results ADD COLUMN numbers INTEGER NOT NULL DEFAULT 0;",
+        )?;
     }
     Ok(())
 }
@@ -1269,40 +1360,23 @@ mod tests {
     #[test]
     fn ghost_cursor_wpm_should_resolve_all_modes() {
         let store = StatsStore::open_memory();
+        let words_scope = TestScope {
+            mode: TestMode::Words,
+            limit: 25,
+            language: "english_200",
+            punctuation: false,
+            numbers: false,
+        };
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Off,
-                90,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Off, 90, words_scope),
             0.0
         );
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Custom,
-                95,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Custom, 95, words_scope),
             95.0
         );
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Pb,
-                95,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Pb, 95, words_scope),
             0.0
         );
 
@@ -1321,49 +1395,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Pb,
-                0,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Pb, 0, words_scope),
             110.0
         );
-        let avg = store.ghost_cursor_wpm(
-            GhostCursorMode::Average,
-            0,
-            "words",
-            25,
-            "english_200",
-            false,
-            false,
-        );
+        let avg = store.ghost_cursor_wpm(GhostCursorMode::Average, 0, words_scope);
         assert!((avg - (280.0 / 3.0)).abs() < 1e-6);
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Daily,
-                0,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Daily, 0, words_scope),
             90.0
         );
         assert_eq!(
-            store.ghost_cursor_wpm(
-                GhostCursorMode::Last,
-                0,
-                "words",
-                25,
-                "english_200",
-                false,
-                false
-            ),
+            store.ghost_cursor_wpm(GhostCursorMode::Last, 0, words_scope),
             80.0
         );
     }
