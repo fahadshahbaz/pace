@@ -36,12 +36,20 @@ incremental = true
 opt-level = 1
 debug = 0
 
+[profile.dev.build-override]
+opt-level = 0
+debug = 0
+
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = "symbols"
 panic = "abort"
+
+[profile.release.build-override]
+opt-level = 0
+debug = 0
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
