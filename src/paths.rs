@@ -57,16 +57,31 @@ fn xdg_dir_from_env(var: &str, fallback_rel: &str) -> Option<PathBuf> {
     resolve_xdg_dir(xdg.as_deref(), home.as_deref(), fallback_rel)
 }
 
+#[cfg(target_os = "macos")]
+const DEFAULT_CONFIG_REL: &str = "Library/Application Support";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_CONFIG_REL: &str = ".config";
+
+#[cfg(target_os = "macos")]
+const DEFAULT_DATA_REL: &str = "Library/Application Support";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_DATA_REL: &str = ".local/share";
+
+#[cfg(target_os = "macos")]
+const DEFAULT_CACHE_REL: &str = "Library/Caches";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_CACHE_REL: &str = ".cache";
+
 pub fn config_dir() -> Option<PathBuf> {
-    xdg_dir_from_env("XDG_CONFIG_HOME", ".config")
+    xdg_dir_from_env("XDG_CONFIG_HOME", DEFAULT_CONFIG_REL)
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    xdg_dir_from_env("XDG_DATA_HOME", ".local/share")
+    xdg_dir_from_env("XDG_DATA_HOME", DEFAULT_DATA_REL)
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
-    xdg_dir_from_env("XDG_CACHE_HOME", ".cache")
+    xdg_dir_from_env("XDG_CACHE_HOME", DEFAULT_CACHE_REL)
 }
 
 pub fn downloads_dir() -> Option<PathBuf> {

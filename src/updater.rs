@@ -484,6 +484,9 @@ pub fn open_url(url: &str) {
     if !is_allowed_release_url(url) {
         return;
     }
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
     let _ = Command::new("xdg-open").args(["--", url]).spawn();
 }
 
