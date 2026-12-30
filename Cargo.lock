@@ -580,6 +580,8 @@ dependencies = [
  "rune-image",
  "rune-json",
  "rune-layout",
+ "rune-media-av",
+ "rune-media-surface",
  "rune-motion",
  "rune-objc",
  "rune-paint",
@@ -743,11 +745,14 @@ dependencies = [
  "rune-gpu",
  "rune-image",
  "rune-json",
+ "rune-media-av",
+ "rune-media-surface",
  "rune-motion",
  "rune-objc",
  "rune-paint",
  "rune-present",
  "rune-render-core",
+ "rune-render-fx",
  "rune-runtime",
  "rune-staging",
  "rune-text",
@@ -786,6 +791,37 @@ source = "git+https://github.com/anomalyco/rune?rev=12289fce2f4b0278efcd384de0fa
 name = "rune-layout"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=12289fce2f4b0278efcd384de0faf80dd2466e21#12289fce2f4b0278efcd384de0faf80dd2466e21"
+
+[[package]]
+name = "rune-media-av"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=12289fce2f4b0278efcd384de0faf80dd2466e21#12289fce2f4b0278efcd384de0faf80dd2466e21"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "rune-core",
+ "rune-gpu",
+ "rune-image",
+ "rune-media-surface",
+ "rune-objc",
+ "rune-staging",
+ "rune-win32",
+]
+
+[[package]]
+name = "rune-media-surface"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=12289fce2f4b0278efcd384de0faf80dd2466e21#12289fce2f4b0278efcd384de0faf80dd2466e21"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "rune-core",
+ "rune-gpu",
+ "rune-image",
+ "rune-objc",
+ "rune-staging",
+ "rune-win32",
+]
 
 [[package]]
 name = "rune-motion"

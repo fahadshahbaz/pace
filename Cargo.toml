@@ -14,7 +14,6 @@ devtools = ["rune/devtools"]
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = [
     "a11y-tree",
-    "direct-vulkan",
     "full-runtime",
     "icons",
     "partial-damage",
@@ -26,6 +25,12 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd3
 rusqlite = { version = "0.41", features = ["bundled"] }
 libc = "0.2"
 cpal = "0.18"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = ["direct-vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = ["direct-metal"] }
 
 [profile.dev]
 opt-level = 0
