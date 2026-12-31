@@ -70,7 +70,7 @@ sudo dnf install clang pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcom
 sudo apt install clang pkg-config libasound2-dev libwayland-dev libxkbcommon-dev libvulkan-dev
 ```
 
-> **Platform status:** Linux (`x86_64`, Wayland, Vulkan) is the only supported and tested target today. X11 is currently untested. **macOS** support is in progress (`direct-metal`, macOS paths, polling fallback for `colors.ini`, and `open` for release links, checked in CI but untested on real hardware) and **Windows** is planned next. If you want to help test on macOS or Windows, please open an issue on [GitHub Issues](https://github.com/fahadshahbaz/pace/issues) with your OS version, hardware/GPU, and any rendering, font, audio, or shortcut issues.
+> **Platform status:** Linux (`x86_64`, Wayland, Vulkan) is the only supported and tested target today. X11 is currently untested. **macOS** (`direct-metal`) and **Windows** (`direct-dx12`) support is in progress and checked in CI, but untested on real hardware. If you want to help test on macOS or Windows, please open an issue on [GitHub Issues](https://github.com/fahadshahbaz/pace/issues) with your OS version, hardware/GPU, and any rendering, font, audio, or shortcut issues.
 
 ### Build & Run
 
