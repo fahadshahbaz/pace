@@ -32,6 +32,9 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd3
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = ["direct-metal"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = ["direct-dx12"] }
+
 [profile.dev]
 opt-level = 0
 debug = "line-tables-only"
