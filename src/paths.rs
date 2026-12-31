@@ -188,15 +188,20 @@ mod tests {
 
     #[test]
     fn resolve_xdg_dir_should_use_absolute_xdg_override() {
-        let custom = OsStr::new("/custom/xdg");
+        let custom_str = if cfg!(windows) {
+            r"C:\custom\xdg"
+        } else {
+            "/custom/xdg"
+        };
+        let custom = OsStr::new(custom_str);
         let home = OsStr::new("/home/alice");
         assert_eq!(
             resolve_xdg_dir(Some(custom), Some(home), ".config"),
-            Some(PathBuf::from("/custom/xdg"))
+            Some(PathBuf::from(custom_str))
         );
         assert_eq!(
             resolve_xdg_dir(Some(custom), None, ".cache"),
-            Some(PathBuf::from("/custom/xdg"))
+            Some(PathBuf::from(custom_str))
         );
     }
 
@@ -220,19 +225,29 @@ mod tests {
     #[test]
     fn resolve_windows_dir_should_prefer_xdg_then_win_then_profile() {
         let profile = OsStr::new("/Users/alice");
-        let win = OsStr::new("/AppData/Roaming");
-        let xdg = OsStr::new("/custom/xdg");
+        let win_str = if cfg!(windows) {
+            r"C:\AppData\Roaming"
+        } else {
+            "/AppData/Roaming"
+        };
+        let xdg_str = if cfg!(windows) {
+            r"C:\custom\xdg"
+        } else {
+            "/custom/xdg"
+        };
+        let win = OsStr::new(win_str);
+        let xdg = OsStr::new(xdg_str);
         assert_eq!(
             resolve_windows_dir(Some(xdg), Some(win), Some(profile), ".config"),
-            Some(PathBuf::from("/custom/xdg"))
+            Some(PathBuf::from(xdg_str))
         );
         assert_eq!(
             resolve_windows_dir(Some(OsStr::new("rel")), Some(win), Some(profile), ".config"),
-            Some(PathBuf::from("/AppData/Roaming"))
+            Some(PathBuf::from(win_str))
         );
         assert_eq!(
             resolve_windows_dir(None, None, Some(profile), ".config"),
-            Some(PathBuf::from("/Users/alice/.config"))
+            Some(PathBuf::from(profile).join(".config"))
         );
         assert_eq!(resolve_windows_dir(None, None, None, ".config"), None);
     }
