@@ -1,6 +1,9 @@
 use std::cmp::Ordering;
+#[cfg(target_os = "linux")]
 use std::env;
+#[cfg(target_os = "linux")]
 use std::fs::{self, File, OpenOptions};
+#[cfg(target_os = "linux")]
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,6 +14,7 @@ use rune::Waker;
 
 pub const REPO: &str = "fahadshahbaz/pace";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(target_os = "linux")]
 const ICON_SIZE_DIR: &str = "1024x1024";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -486,10 +490,15 @@ pub fn open_url(url: &str) {
     }
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let _ = Command::new("xdg-open").args(["--", url]).spawn();
 }
 
+#[cfg(target_os = "linux")]
 fn linux_arch() -> Result<&'static str, String> {
     match env::consts::ARCH {
         "x86_64" => Ok("x86_64"),
@@ -497,10 +506,12 @@ fn linux_arch() -> Result<&'static str, String> {
     }
 }
 
+#[cfg(target_os = "linux")]
 struct TempDirGuard {
     path: PathBuf,
 }
 
+#[cfg(target_os = "linux")]
 impl TempDirGuard {
     fn create(prefix: &str) -> Result<Self, String> {
         let base = env::temp_dir();
@@ -528,17 +539,20 @@ impl TempDirGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
 }
 
+#[cfg(target_os = "linux")]
 struct TempFileGuard {
     path: PathBuf,
     armed: bool,
 }
 
+#[cfg(target_os = "linux")]
 impl TempFileGuard {
     fn create(dir: &Path, prefix: &str) -> Result<(Self, File), String> {
         let template = dir.join(format!("{prefix}-XXXXXX"));
@@ -576,6 +590,7 @@ impl TempFileGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
         if self.armed {
@@ -584,10 +599,12 @@ impl Drop for TempFileGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn is_dir_writable(dir: &Path) -> bool {
     TempFileGuard::create(dir, ".pace-probe").is_ok()
 }
 
+#[cfg(target_os = "linux")]
 fn open_regular_nofollow(path: &Path) -> Result<File, String> {
     let meta =
         fs::symlink_metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
@@ -605,6 +622,7 @@ fn open_regular_nofollow(path: &Path) -> Result<File, String> {
         .map_err(|e| format!("cannot open {}: {e}", path.display()))
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
     for raw_line in sums.lines() {
         let line = raw_line.trim();
@@ -626,6 +644,7 @@ fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
     None
 }
 
+#[cfg(target_os = "linux")]
 fn compute_sha256(path: &Path) -> Result<String, String> {
     let out = Command::new("sha256sum")
         .arg("--")
@@ -642,6 +661,7 @@ fn compute_sha256(path: &Path) -> Result<String, String> {
         .ok_or_else(|| "empty sha256sum output".to_owned())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn escape_desktop_exec_path(exe: &Path) -> String {
     let s = exe.to_string_lossy();
     let needs_quotes = s.chars().any(|c| {
@@ -686,6 +706,7 @@ fn escape_desktop_exec_path(exe: &Path) -> String {
     out
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn render_desktop_entry(template: &str, exe_path: &Path) -> String {
     let exec_val = escape_desktop_exec_path(exe_path);
     let mut out = String::with_capacity(template.len() + exec_val.len());
@@ -708,6 +729,7 @@ fn render_desktop_entry(template: &str, exe_path: &Path) -> String {
     out
 }
 
+#[cfg(target_os = "linux")]
 fn write_file_atomic(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let parent = dst
         .parent()
@@ -727,6 +749,7 @@ fn write_file_atomic(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> 
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn install_data_asset(src: &Path, dst: &Path) {
     let Ok(mut file) = open_regular_nofollow(src) else {
         return;
@@ -737,6 +760,7 @@ fn install_data_asset(src: &Path, dst: &Path) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn install_desktop_entry(src: &Path, dst: &Path, exe_path: &Path) {
     let Ok(mut file) = open_regular_nofollow(src) else {
         return;
@@ -748,8 +772,10 @@ fn install_desktop_entry(src: &Path, dst: &Path, exe_path: &Path) {
     }
 }
 
+#[cfg(target_os = "linux")]
 const MAX_SUMS_BYTES: usize = 1024 * 1024;
 
+#[cfg(target_os = "linux")]
 fn read_sums_bounded(path: &Path) -> Result<String, String> {
     let file = open_regular_nofollow(path)?;
     let mut buf = Vec::new();
@@ -766,11 +792,13 @@ pub fn run_cli_update() -> Result<(), String> {
     install_latest_release(true).map(|_| ())
 }
 
-fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, String> {
-    if !cfg!(target_os = "linux") {
-        return Err("`pace update` is currently supported on Linux only".to_owned());
-    }
+#[cfg(not(target_os = "linux"))]
+fn install_latest_release(_verbose: bool) -> Result<Option<(String, PathBuf)>, String> {
+    Err("`pace update` is currently supported on Linux only".to_owned())
+}
 
+#[cfg(target_os = "linux")]
+fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, String> {
     let arch = linux_arch()?;
     if verbose {
         println!("Checking for updates (current: v{CURRENT_VERSION})...");

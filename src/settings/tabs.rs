@@ -529,7 +529,9 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
                 "Config file",
                 &{
                     let full = ctx.s.config.path.display().to_string();
-                    if let Some(home) = std::env::var_os("HOME") {
+                    if let Some(home) =
+                        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+                    {
                         let home_s = home.to_string_lossy();
                         if let Some(rest) = full.strip_prefix(home_s.as_ref()) {
                             format!("~{rest}")

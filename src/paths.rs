@@ -33,6 +33,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     res
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn resolve_xdg_dir(
     xdg_val: Option<&OsStr>,
     home_val: Option<&OsStr>,
@@ -51,10 +52,48 @@ fn resolve_xdg_dir(
         .map(|h| PathBuf::from(h).join(fallback_rel))
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn resolve_windows_dir(
+    xdg_val: Option<&OsStr>,
+    win_val: Option<&OsStr>,
+    userprofile_val: Option<&OsStr>,
+    fallback_rel: &str,
+) -> Option<PathBuf> {
+    for candidate in [xdg_val, win_val].into_iter().flatten() {
+        if !candidate.is_empty() {
+            let path = PathBuf::from(candidate);
+            if path.is_absolute() {
+                return Some(path);
+            }
+        }
+    }
+    userprofile_val
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(fallback_rel))
+}
+
+#[cfg(not(target_os = "windows"))]
 fn xdg_dir_from_env(var: &str, fallback_rel: &str) -> Option<PathBuf> {
     let xdg = env::var_os(var);
     let home = env::var_os("HOME");
     resolve_xdg_dir(xdg.as_deref(), home.as_deref(), fallback_rel)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_dir_from_env(
+    xdg_var: &str,
+    win_var: Option<&str>,
+    fallback_rel: &str,
+) -> Option<PathBuf> {
+    let xdg = env::var_os(xdg_var);
+    let win = win_var.and_then(env::var_os);
+    let profile = env::var_os("USERPROFILE");
+    resolve_windows_dir(
+        xdg.as_deref(),
+        win.as_deref(),
+        profile.as_deref(),
+        fallback_rel,
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -73,18 +112,30 @@ const DEFAULT_CACHE_REL: &str = "Library/Caches";
 const DEFAULT_CACHE_REL: &str = ".cache";
 
 pub fn config_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    return windows_dir_from_env("XDG_CONFIG_HOME", Some("APPDATA"), DEFAULT_CONFIG_REL);
+    #[cfg(not(target_os = "windows"))]
     xdg_dir_from_env("XDG_CONFIG_HOME", DEFAULT_CONFIG_REL)
 }
 
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    return windows_dir_from_env("XDG_DATA_HOME", Some("LOCALAPPDATA"), DEFAULT_DATA_REL);
+    #[cfg(not(target_os = "windows"))]
     xdg_dir_from_env("XDG_DATA_HOME", DEFAULT_DATA_REL)
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    return windows_dir_from_env("XDG_CACHE_HOME", Some("LOCALAPPDATA"), DEFAULT_CACHE_REL);
+    #[cfg(not(target_os = "windows"))]
     xdg_dir_from_env("XDG_CACHE_HOME", DEFAULT_CACHE_REL)
 }
 
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    return windows_dir_from_env("XDG_DOWNLOAD_DIR", None, "Downloads");
+    #[cfg(not(target_os = "windows"))]
     xdg_dir_from_env("XDG_DOWNLOAD_DIR", "Downloads")
 }
 
@@ -164,5 +215,25 @@ mod tests {
                 "expected None when HOME unset and XDG invalid: {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn resolve_windows_dir_should_prefer_xdg_then_win_then_profile() {
+        let profile = OsStr::new("/Users/alice");
+        let win = OsStr::new("/AppData/Roaming");
+        let xdg = OsStr::new("/custom/xdg");
+        assert_eq!(
+            resolve_windows_dir(Some(xdg), Some(win), Some(profile), ".config"),
+            Some(PathBuf::from("/custom/xdg"))
+        );
+        assert_eq!(
+            resolve_windows_dir(Some(OsStr::new("rel")), Some(win), Some(profile), ".config"),
+            Some(PathBuf::from("/AppData/Roaming"))
+        );
+        assert_eq!(
+            resolve_windows_dir(None, None, Some(profile), ".config"),
+            Some(PathBuf::from("/Users/alice/.config"))
+        );
+        assert_eq!(resolve_windows_dir(None, None, None, ".config"), None);
     }
 }

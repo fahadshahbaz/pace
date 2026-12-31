@@ -961,9 +961,16 @@ pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
 fn local_tm(unix_secs: i64) -> libc::tm {
     let t = unix_secs as libc::time_t;
     let mut out = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    #[cfg(unix)]
     // SAFETY: `t` is a valid stack time_t and `out` is valid writable storage for libc::tm.
     unsafe {
         libc::localtime_r(&t, out.as_mut_ptr());
+        out.assume_init()
+    }
+    #[cfg(windows)]
+    // SAFETY: `t` is a valid stack time_t and `out` is valid writable storage for libc::tm.
+    unsafe {
+        libc::localtime_s(out.as_mut_ptr(), &t);
         out.assume_init()
     }
 }
@@ -985,6 +992,18 @@ pub fn format_local_short(unix_secs: i64) -> String {
 }
 
 pub fn format_local_timestamp(unix_secs: i64, fmt: &str) -> String {
+    #[cfg(unix)]
+    use libc::strftime;
+    #[cfg(windows)]
+    unsafe extern "C" {
+        fn strftime(
+            s: *mut libc::c_char,
+            max: usize,
+            format: *const libc::c_char,
+            tm: *const libc::tm,
+        ) -> usize;
+    }
+
     let tm = local_tm(unix_secs);
     let c_fmt = match std::ffi::CString::new(fmt) {
         Ok(c) => c,
@@ -993,7 +1012,7 @@ pub fn format_local_timestamp(unix_secs: i64, fmt: &str) -> String {
     let mut buf = [0u8; 64];
     // SAFETY: `buf` is a writable 64-byte buffer, `c_fmt` is NUL-terminated, and `tm` is initialized.
     let len = unsafe {
-        libc::strftime(
+        strftime(
             buf.as_mut_ptr().cast::<libc::c_char>(),
             buf.len(),
             c_fmt.as_ptr(),
