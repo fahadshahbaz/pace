@@ -185,6 +185,7 @@ pub(super) fn caret_card(
     const CARD_W: f32 = 114.0;
     const WINDOW_H: f32 = 52.0;
 
+    let dim = if selected { 1.0 } else { 0.45 };
     let typed = "the ";
     let active = "q";
     let rest = "uick";
@@ -194,15 +195,19 @@ pub(super) fn caret_card(
     let lh = 16.0_f32;
     let t_style = fonts::style(typing_font, fs, 400.0).lh(lh);
     let spans = vec![
-        Span::new(0, typed.len()).color(sp.ink.alpha(0.9)),
+        Span::new(0, typed.len()).color(sp.ink.alpha(0.9 * dim)),
         Span::new(typed.len(), typed.len() + 1).color(if selected && style == CaretStyle::Block {
             sp.accent_fg
         } else {
-            sp.muted.alpha(0.85)
+            sp.muted.alpha(0.85 * dim)
         }),
-        Span::new(typed.len() + 1, full.len()).color(sp.muted.alpha(0.75)),
+        Span::new(typed.len() + 1, full.len()).color(sp.muted.alpha(0.75 * dim)),
     ];
-    let caret_color = if selected { sp.accent } else { sp.muted };
+    let caret_color = if selected {
+        sp.accent
+    } else {
+        sp.muted.alpha(dim)
+    };
     let cx = typed.len() as f32 * char_w;
     let (bx, by, bw, bh, br) = match style {
         CaretStyle::Line => (cx, 1.0, 2.0, lh - 2.0, 1.0),
@@ -224,12 +229,15 @@ pub(super) fn caret_card(
                 .child(rich(full, spans).font(t_style).nowrap()),
         );
 
+    let mini_border = Color {
+        a: sp.border_muted.a * dim,
+        ..sp.border_muted
+    };
     let mini_window = col()
         .key("sketch")
         .corners([5.0, 5.0, 0.0, 0.0])
-        .clip_corners([5.0, 5.0, 0.0, 0.0])
-        .fill(sp.layer1)
-        .box_shadow(ring_in(sp.border_muted))
+        .fill(sp.layer1.alpha(dim))
+        .box_shadow(ring_in(mini_border))
         .w_full()
         .h(WINDOW_H)
         .pt(10.0)
@@ -258,7 +266,6 @@ pub(super) fn caret_card(
         .child(
             el().pin(Some(10.0), Some(10.0), Some(10.0), None)
                 .h(WINDOW_H)
-                .opacity(if selected { 1.0 } else { 0.45 })
                 .child(mini_window),
         )
         .child(fade);
@@ -266,7 +273,6 @@ pub(super) fn caret_card(
     let body = col()
         .key("body")
         .w_full()
-        .clip_rounded(8.0)
         .child(sketch_box)
         .child(
             row().key("name").w_full().px(6.0).pb(8.0).center().child(
