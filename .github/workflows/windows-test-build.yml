@@ -1,0 +1,53 @@
+name: Windows Test Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: nightly-2026-12-21
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned Rust nightly toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+
+      - name: Build release binary
+        run: cargo build --release --no-default-features --target x86_64-pc-windows-msvc
+
+      - name: Package zip and checksum
+        shell: pwsh
+        run: |
+          $asset = "pace-windows-x86_64.zip"
+          New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/pace.exe dist/pkg/pace.exe
+          Copy-Item assets/pace.png dist/pkg/pace.png
+          Copy-Item README.md dist/pkg/README.md
+          Compress-Archive -Path dist/pkg/* -DestinationPath "dist/$asset" -Force
+          $hash = (Get-FileHash -Path "dist/$asset" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" | Set-Content -Path dist/SHA256SUMS.windows-x86_64 -NoNewline
+          Add-Content -Path dist/SHA256SUMS.windows-x86_64 -Value "`n" -NoNewline
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pace-windows-x86_64
+          retention-days: 14
+          path: |
+            dist/pace-windows-x86_64.zip
+            dist/SHA256SUMS.windows-x86_64
