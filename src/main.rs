@@ -100,11 +100,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     {
         s.system_fonts = loaded_fonts.mono;
         s.system_ui_fonts = loaded_fonts.ui;
-        s.commands = build_commands(
-            &s.system_fonts,
-            &s.system_ui_fonts,
-            s.custom_theme.as_ref(),
-        );
+        s.commands = build_commands(&s.system_fonts, &s.system_ui_fonts, s.custom_theme.as_ref());
         changed = true;
     }
 

@@ -270,19 +270,15 @@ pub(super) fn caret_card(
         )
         .child(fade);
 
-    let body = col()
-        .key("body")
-        .w_full()
-        .child(sketch_box)
-        .child(
-            row().key("name").w_full().px(6.0).pb(8.0).center().child(
-                text(label.to_owned())
-                    .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
-                    .color(if selected { sp.ink } else { sp.muted })
-                    .group_color(sp.ink)
-                    .nowrap(),
-            ),
-        );
+    let body = col().key("body").w_full().child(sketch_box).child(
+        row().key("name").w_full().px(6.0).pb(8.0).center().child(
+            text(label.to_owned())
+                .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
+                .color(if selected { sp.ink } else { sp.muted })
+                .group_color(sp.ink)
+                .nowrap(),
+        ),
+    );
 
     let ring = |k: &'static str, c: Color, w: f32| {
         el().key(k)
