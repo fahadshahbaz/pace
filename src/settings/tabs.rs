@@ -66,12 +66,29 @@ fn search_tab(
             "family",
             "typeface",
             "mono",
+            "typing",
             "system",
             &ctx.s.config.font_family,
         ],
     ) {
         appearance_rows.push(ctx.font_family_row());
         visible_dropdowns.push("font_family");
+    }
+    if matches_query(
+        raw_query,
+        &[
+            "ui",
+            "font",
+            "family",
+            "typeface",
+            "sans",
+            "interface",
+            "system",
+            &ctx.s.config.ui_font_family,
+        ],
+    ) {
+        appearance_rows.push(ctx.ui_font_family_row());
+        visible_dropdowns.push("ui_font_family");
     }
     if matches_query(
         raw_query,
@@ -330,6 +347,7 @@ fn appearance_tab(
         vec![
             ctx.theme_row(),
             ctx.font_family_row(),
+            ctx.ui_font_family_row(),
             ctx.ui_scale_row(),
             ctx.font_row(),
             ctx.align_row(),
@@ -345,6 +363,7 @@ fn appearance_tab(
         "ghost_speed",
         "theme",
         "font_family",
+        "ui_font_family",
         "ui_scale",
         "text_align",
         "test_width",
@@ -740,6 +759,7 @@ fn general_tab(
         ctx.sp,
         vec![
             ctx.font_family_row(),
+            ctx.ui_font_family_row(),
             ctx.ui_scale_row(),
             ctx.font_row(),
             ctx.width_row(),
@@ -753,6 +773,7 @@ fn general_tab(
         "mode",
         "limit",
         "font_family",
+        "ui_font_family",
         "ui_scale",
         "test_width",
         "text_align",

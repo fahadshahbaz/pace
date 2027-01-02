@@ -10,11 +10,21 @@ use std::time::UNIX_EPOCH;
 use rune::Waker;
 use rune::tok::{Family, TextStyle};
 
-pub type FontListSlot = Arc<Mutex<Option<Vec<String>>>>;
+#[derive(Clone, Debug, Default)]
+pub struct SystemFonts {
+    pub mono: Vec<String>,
+    pub ui: Vec<String>,
+}
+
+pub type FontListSlot = Arc<Mutex<Option<SystemFonts>>>;
 
 pub const DEFAULT_FONT_STACK: &str =
     "\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", ui-monospace, monospace";
 pub const DEFAULT_FONT_LABEL: &str = "Default (JetBrainsMono NF)";
+pub const DEFAULT_UI_FONT_STACK: &str = "system-ui, ui-sans-serif, sans-serif";
+pub const DEFAULT_UI_FONT_LABEL: &str = "Default (System UI)";
+pub const MATCH_TYPING_FONT_VALUE: &str = "@typing";
+pub const MATCH_TYPING_FONT_LABEL: &str = "Match typing font";
 pub const DEFAULT_CHAR_WIDTH_RATIO: f32 = 0.60;
 
 const FALLBACK_MONO_FONTS: &[&str] = &[
@@ -28,6 +38,19 @@ const FALLBACK_MONO_FONTS: &[&str] = &[
     "Liberation Mono",
     "Menlo",
     "SF Mono",
+];
+
+const FALLBACK_UI_FONTS: &[&str] = &[
+    "Cantarell",
+    "DejaVu Sans",
+    "Geist",
+    "Inter",
+    "Liberation Sans",
+    "Noto Sans",
+    "Roboto",
+    "Segoe UI",
+    "SF Pro Text",
+    "Ubuntu",
 ];
 
 #[inline]
@@ -58,6 +81,28 @@ pub fn display_label(configured: &str) -> String {
     let clean = sanitize_font_name(configured);
     if clean.is_empty() {
         DEFAULT_FONT_LABEL.to_owned()
+    } else {
+        clean
+    }
+}
+
+pub fn ui_family_for(configured: &str, typing_family: Family) -> Family {
+    let clean = sanitize_font_name(configured);
+    if clean.is_empty() {
+        Family::Sans
+    } else if clean == MATCH_TYPING_FONT_VALUE {
+        typing_family
+    } else {
+        Family::intern(&format!("\"{clean}\", {DEFAULT_UI_FONT_STACK}"))
+    }
+}
+
+pub fn ui_display_label(configured: &str) -> String {
+    let clean = sanitize_font_name(configured);
+    if clean.is_empty() {
+        DEFAULT_UI_FONT_LABEL.to_owned()
+    } else if clean == MATCH_TYPING_FONT_VALUE {
+        MATCH_TYPING_FONT_LABEL.to_owned()
     } else {
         clean
     }
@@ -110,9 +155,25 @@ pub fn list_system_mono_fonts() -> Vec<String> {
         .collect()
 }
 
-pub fn spawn_list_system_mono_fonts(slot: FontListSlot, waker: Option<Waker>) {
+pub fn list_system_ui_fonts() -> Vec<String> {
+    if let Ok(output) = Command::new("fc-list").args([":", "family"]).output()
+        && output.status.success()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let parsed = parse_fc_list_output(&text);
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    FALLBACK_UI_FONTS.iter().map(|s| (*s).to_owned()).collect()
+}
+
+pub fn spawn_list_system_fonts(slot: FontListSlot, waker: Option<Waker>) {
     thread::spawn(move || {
-        let fonts = list_system_mono_fonts();
+        let fonts = SystemFonts {
+            mono: list_system_mono_fonts(),
+            ui: list_system_ui_fonts(),
+        };
         if let Ok(mut guard) = slot.lock() {
             *guard = Some(fonts);
         }
@@ -519,6 +580,21 @@ fn parse_advance_ratio(bytes: &[u8], ch: char) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_family_and_label_should_handle_default_match_and_custom() {
+        assert_eq!(ui_family_for("", Family::Mono), Family::Sans);
+        assert_eq!(
+            ui_family_for(MATCH_TYPING_FONT_VALUE, Family::Mono),
+            Family::Mono
+        );
+        assert_eq!(ui_display_label(""), DEFAULT_UI_FONT_LABEL);
+        assert_eq!(
+            ui_display_label(MATCH_TYPING_FONT_VALUE),
+            MATCH_TYPING_FONT_LABEL
+        );
+        assert_eq!(ui_display_label("  Inter  "), "Inter");
+    }
 
     #[test]
     fn parse_fc_list_should_deduplicate_and_filter_non_text_fonts() {

@@ -22,7 +22,7 @@ pub(super) fn modal_ring(color: Color) -> Shadow {
 }
 
 pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
-    let font = s.active_family;
+    let font = s.ui_family;
     let entry = crate::changelog::current_entry();
     let show_after = s.config.show_changelog;
 
@@ -315,7 +315,7 @@ pub(super) fn feedback_toast(s: &AppState, toast: &crate::ToastState, theme: &Th
         crate::ToastKind::Error => "pill-state-toast-error",
     };
     let inner = text(toast.message.clone())
-        .font(fonts::style(s.active_family, 11.5, 500.0).lh(16.0))
+        .font(fonts::style(s.ui_family, 11.5, 500.0).lh(16.0))
         .color(toast_text_color(toast.kind, theme))
         .nowrap();
     pill_shell(
@@ -333,7 +333,7 @@ pub(super) fn feedback_toast(s: &AppState, toast: &crate::ToastState, theme: &Th
 pub(super) fn update_check_toast(s: &AppState, theme: &Theme) -> El {
     use crate::updater::UpdateStatus;
 
-    let font = s.active_family;
+    let font = s.ui_family;
     let (state_key, spinner, label, label_color) = match &s.updater.status {
         UpdateStatus::Checking => (
             "pill-state-checking",
@@ -390,7 +390,7 @@ pub(super) fn update_check_toast(s: &AppState, theme: &Theme) -> El {
 pub(super) fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
     use crate::updater::UpdateInstallState;
 
-    let font = s.active_family;
+    let font = s.ui_family;
     let install_state = &s.updater.install_state;
     let is_updating = matches!(install_state, UpdateInstallState::Updating);
     let is_ready = matches!(install_state, UpdateInstallState::Ready { .. });

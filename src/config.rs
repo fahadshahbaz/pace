@@ -241,6 +241,7 @@ pub struct Config {
     pub ghost_cursor_style: CaretStyle,
     pub font_size: u32,
     pub font_family: String,
+    pub ui_font_family: String,
     pub ui_scale: u32,
     pub show_keytips: bool,
     pub transparent_bg: bool,
@@ -296,6 +297,7 @@ impl Config {
             ghost_cursor_style: CaretStyle::Line,
             font_size: 0,
             font_family: String::new(),
+            ui_font_family: String::new(),
             ui_scale: 0,
             show_keytips: true,
             transparent_bg: false,
@@ -453,6 +455,9 @@ impl Config {
                 ("Appearance", "font_family") => {
                     self.font_family = crate::fonts::sanitize_font_name(val);
                 }
+                ("Appearance", "ui_font_family") => {
+                    self.ui_font_family = crate::fonts::sanitize_font_name(val);
+                }
                 ("Appearance", "ui_scale") => {
                     if let Ok(sc) = val.parse::<u32>()
                         && (sc == 0 || (75..=200).contains(&sc))
@@ -537,7 +542,7 @@ impl Config {
 
     pub fn save(&self) -> Result<(), String> {
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nconfidence_mode={}\nblind_mode={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\nghost={}\nghost_speed={}\nghost_style={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nconfidence_mode={}\nblind_mode={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\nghost={}\nghost_speed={}\nghost_style={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_font_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -557,6 +562,7 @@ impl Config {
             self.ghost_cursor_style.as_str(),
             self.font_size,
             self.font_family,
+            self.ui_font_family,
             self.ui_scale,
             self.show_keytips,
             self.transparent_bg,
@@ -626,7 +632,7 @@ mod tests {
     fn parse_ini_should_match_pace_format() {
         let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
         cfg.parse_ini(
-            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\ndifficulty=expert\nconfidence_mode=on\nblind_mode=true\nmin_accuracy=98\nmin_speed=80\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nshow_keytips=false\ntransparent_bg=true\nbg_opacity=72\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
+            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\ndifficulty=expert\nconfidence_mode=on\nblind_mode=true\nmin_accuracy=98\nmin_speed=80\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nui_font_family=Inter\nshow_keytips=false\ntransparent_bg=true\nbg_opacity=72\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
         );
         assert_eq!(cfg.theme_id, "tokyo-night");
         assert_eq!(cfg.mode, TestMode::Time);
@@ -640,6 +646,7 @@ mod tests {
         assert!(!cfg.smooth_caret);
         assert_eq!(cfg.caret_style, CaretStyle::Block);
         assert_eq!(cfg.font_family, "Maple Mono");
+        assert_eq!(cfg.ui_font_family, "Inter");
         assert!(!cfg.show_keytips);
         assert!(cfg.transparent_bg);
         assert_eq!(cfg.bg_opacity, 72);

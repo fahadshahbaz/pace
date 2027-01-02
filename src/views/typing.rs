@@ -134,7 +134,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let zen_active = s.engine.mode == TestMode::Zen;
     let punc_on = s.engine.punctuation_enabled;
     let num_on = s.engine.numbers_enabled;
-    let font = s.active_family;
+    let font = s.ui_family;
 
     let mut punc_btn = mode_button(
         "mod-punctuation",
@@ -272,7 +272,8 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
 pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let arena_w = typing_arena_width(win_w, s.config.test_width);
     let font_size = s.config.effective_font_size();
-    let font = s.active_family;
+    let font = s.ui_family;
+    let hud_font = s.active_family;
     let ratio = s.char_width_ratio;
     let layout_matches =
         s.layout_cache
@@ -467,9 +468,10 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             let rem = s.engine.remaining_seconds().ceil().max(0.0) as i32;
             (rem.to_string(), theme.accent)
         };
+        let active_hud_font = if is_failed { font } else { hud_font };
         row().w_full().pl(effective_margin).child(
             text(hud_str)
-                .font(fonts::style(font, 28.0, 700.0).features("'tnum' 1"))
+                .font(fonts::style(active_hud_font, 28.0, 700.0).features("'tnum' 1"))
                 .color(color),
         )
     };

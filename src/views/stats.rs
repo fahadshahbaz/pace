@@ -15,7 +15,7 @@ use crate::stats::format_local_short;
 use crate::theme::Theme;
 
 pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let font = s.active_family;
+    let font = s.ui_family;
     let content_w = (win_w - 64.0).clamp(620.0, 960.0);
     let snap = &s.stats_snapshot;
     let ov = snap.overview;

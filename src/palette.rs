@@ -38,6 +38,7 @@ pub enum CommandAction {
     SetGhostCursorStyle(CaretStyle),
     SetGhostCursorSpeed(u32),
     SetFontFamily(String),
+    SetUiFontFamily(String),
     SetFontSize(u32),
     SetUiScale(u32),
     SetShowKeytips(bool),
@@ -223,6 +224,13 @@ impl CommandItem {
                     ctx.config.font_family.eq_ignore_ascii_case(name)
                 }
             }
+            CommandAction::SetUiFontFamily(name) => {
+                if name.is_empty() {
+                    ctx.config.ui_font_family.is_empty()
+                } else {
+                    ctx.config.ui_font_family.eq_ignore_ascii_case(name)
+                }
+            }
             CommandAction::SetFontSize(sz) => {
                 (*sz == crate::config::DEFAULT_FONT_SIZE && ctx.config.font_size == 0)
                     || ctx.config.font_size == *sz
@@ -300,9 +308,10 @@ fn font_slug(name: &str) -> String {
 
 pub fn build_commands(
     system_fonts: &[String],
+    system_ui_fonts: &[String],
     custom_theme: Option<&crate::theme::Theme>,
 ) -> Vec<CommandItem> {
-    let mut items = Vec::with_capacity(81 + system_fonts.len());
+    let mut items = Vec::with_capacity(83 + system_fonts.len() + system_ui_fonts.len());
 
     if let Some(t) = custom_theme {
         items.push(
@@ -638,6 +647,38 @@ pub fn build_commands(
             "Appearance",
             None,
             CommandAction::SetFontFamily(name.clone()),
+        ));
+    }
+
+    items.push(CommandItem::new(
+        Cow::Borrowed("ui-font-default"),
+        format!("UI font > {}", fonts::DEFAULT_UI_FONT_LABEL),
+        "Use default system UI font stack",
+        "Appearance",
+        None,
+        CommandAction::SetUiFontFamily(String::new()),
+    ));
+    items.push(CommandItem::new(
+        Cow::Borrowed("ui-font-match-typing"),
+        format!("UI font > {}", fonts::MATCH_TYPING_FONT_LABEL),
+        "Use the same font as the typing area",
+        "Appearance",
+        None,
+        CommandAction::SetUiFontFamily(fonts::MATCH_TYPING_FONT_VALUE.to_owned()),
+    ));
+    for (idx, name) in system_ui_fonts.iter().enumerate() {
+        let slug = font_slug(name);
+        items.push(CommandItem::new(
+            Cow::Owned(if slug.is_empty() {
+                format!("ui-font-{idx}")
+            } else {
+                format!("ui-font-{idx}-{slug}")
+            }),
+            format!("UI font > {name}"),
+            "Switch interface typeface",
+            "Appearance",
+            None,
+            CommandAction::SetUiFontFamily(name.clone()),
         ));
     }
 
@@ -1004,6 +1045,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetGhostCursorStyle(st) => s.set_ghost_cursor_style(st),
         CommandAction::SetGhostCursorSpeed(sp) => s.set_ghost_cursor_speed(sp),
         CommandAction::SetFontFamily(name) => s.set_font_family(&name),
+        CommandAction::SetUiFontFamily(name) => s.set_ui_font_family(&name),
         CommandAction::SetFontSize(sz) => s.set_font_size(sz, true),
         CommandAction::SetUiScale(pct) => s.set_ui_scale(pct),
         CommandAction::SetShowKeytips(on) => s.set_show_keytips(on),
@@ -1031,7 +1073,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
 
 pub fn palette_view(s: &AppState) -> El {
     let t = s.theme();
-    let font = s.active_family;
+    let font = s.ui_family;
     let query_str = s.palette.query.text.as_str();
     let active_ctx = active_context_for(s);
     let matches = filtered_command_indices_for(&s.commands, query_str, active_ctx);
@@ -1245,7 +1287,8 @@ mod tests {
     #[test]
     fn build_commands_should_include_all_non_slider_settings_and_fonts() {
         let fonts = vec!["Maple Mono".to_owned(), "Iosevka Term".to_owned()];
-        let cmds = build_commands(&fonts, None);
+        let ui_fonts = vec!["Inter".to_owned()];
+        let cmds = build_commands(&fonts, &ui_fonts, None);
         let ids: Vec<&str> = cmds.iter().map(|c| c.id.as_ref()).collect();
 
         for expected in [
@@ -1253,6 +1296,9 @@ mod tests {
             "font-family-default",
             "font-family-0-maple-mono",
             "font-family-1-iosevka-term",
+            "ui-font-default",
+            "ui-font-match-typing",
+            "ui-font-0-inter",
             "ui-scale-auto",
             "ui-scale-100",
             "ui-scale-110",
@@ -1283,7 +1329,7 @@ mod tests {
 
     #[test]
     fn command_keys_should_be_precomputed_lowercase_and_rank_title_matches_first() {
-        let cmds = build_commands(&["Maple Mono".to_owned()], None);
+        let cmds = build_commands(&["Maple Mono".to_owned()], &[], None);
         let maple = cmds
             .iter()
             .find(|c| c.id == "font-family-0-maple-mono")
@@ -1308,6 +1354,7 @@ mod tests {
         cfg.theme_id = "nord".to_owned();
         cfg.font_size = 0;
         cfg.font_family = "Maple Mono".to_owned();
+        cfg.ui_font_family = "Inter".to_owned();
         cfg.transparent_bg = true;
         let mut engine = crate::engine::Engine::with_seed("english_200", 7);
         engine.set_punctuation(true, false);
@@ -1320,7 +1367,7 @@ mod tests {
             sound_pack: "akko_lavenders",
             sound_volume: 0.75,
         };
-        let cmds = build_commands(&["Maple Mono".to_owned()], None);
+        let cmds = build_commands(&["Maple Mono".to_owned()], &["Inter".to_owned()], None);
         let is_active_id = |id: &str| cmds.iter().find(|c| c.id == id).unwrap().is_active_in(ctx);
 
         assert!(is_active_id("nord"));
@@ -1330,6 +1377,8 @@ mod tests {
         assert!(is_active_id("mod-punctuation-toggle"));
         assert!(is_active_id("font-1.25"));
         assert!(is_active_id("font-family-0-maple-mono"));
+        assert!(is_active_id("ui-font-0-inter"));
+        assert!(!is_active_id("ui-font-default"));
         assert!(is_active_id("transparent-bg-on"));
         assert!(is_active_id("sound-akko-lavenders"));
         assert!(is_active_id("sound-volume-75"));
@@ -1339,7 +1388,7 @@ mod tests {
     fn custom_theme_command_shows_when_present_and_tracks_active_id() {
         let base = crate::theme::find_theme("monochrome");
         let custom = crate::theme::ColorOverrides::parse("accent = #ff6600").apply(base);
-        let cmds = build_commands(&[], Some(&custom));
+        let cmds = build_commands(&[], &[], Some(&custom));
         let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from(
             "/tmp/unused-palette-custom-test.ini",
         ));
@@ -1374,7 +1423,7 @@ mod tests {
             sound_pack: "off",
             sound_volume: 0.5,
         };
-        let cmds = build_commands(&[], None);
+        let cmds = build_commands(&[], &[], None);
         let custom_cmd = cmds.iter().find(|c| c.id == "ghost-cursor-custom").unwrap();
         let pb_cmd = cmds.iter().find(|c| c.id == "ghost-cursor-pb").unwrap();
         let style_cmd = cmds
@@ -1413,7 +1462,7 @@ mod tests {
 
     #[test]
     fn dark_and_light_queries_should_match_all_matching_themes() {
-        let cmds = build_commands(&[], None);
+        let cmds = build_commands(&[], &[], None);
         let dark_ids: Vec<&str> = filtered_command_indices(&cmds, "dark")
             .into_iter()
             .filter_map(|i| match cmds[i].action {
@@ -1444,7 +1493,7 @@ mod tests {
 
     #[test]
     fn text_align_commands_should_be_hidden_in_zen_mode() {
-        let cmds = build_commands(&[], None);
+        let cmds = build_commands(&[], &[], None);
         let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from("/tmp/p.ini"));
         let mut engine = crate::engine::Engine::with_seed("english_200", 1);
 
@@ -1470,7 +1519,7 @@ mod tests {
 
     #[test]
     fn repeat_test_command_should_be_hidden_in_zen_mode() {
-        let cmds = build_commands(&[], None);
+        let cmds = build_commands(&[], &[], None);
         let cfg = crate::config::Config::with_defaults(std::path::PathBuf::from("/tmp/p.ini"));
         let mut engine = crate::engine::Engine::with_seed("english_200", 1);
 

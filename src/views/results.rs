@@ -21,7 +21,7 @@ pub(super) fn format_result_time(secs: i32) -> String {
 }
 
 pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let font = s.active_family;
+    let font = s.ui_family;
     let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
     let hero_w = 152.0;
     let col_gap = 24.0;

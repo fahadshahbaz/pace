@@ -178,6 +178,7 @@ pub(super) fn caret_card(
     style: CaretStyle,
     label: &str,
     selected: bool,
+    typing_font: Family,
     char_width_ratio: f32,
     sp: &SettingsPal,
 ) -> El {
@@ -191,7 +192,7 @@ pub(super) fn caret_card(
     let fs = 11.0_f32;
     let char_w = fs * char_width_ratio;
     let lh = 16.0_f32;
-    let t_style = mono(sp, fs, 400.0).lh(lh);
+    let t_style = fonts::style(typing_font, fs, 400.0).lh(lh);
     let spans = vec![
         Span::new(0, typed.len()).color(sp.ink.alpha(0.9)),
         Span::new(typed.len(), typed.len() + 1).color(if selected && style == CaretStyle::Block {

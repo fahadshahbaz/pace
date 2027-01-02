@@ -37,6 +37,7 @@ impl<'a> TabViewCtx<'a> {
                     CaretStyle::Line,
                     CaretStyle::Line.label(),
                     self.s.config.caret_style == CaretStyle::Line,
+                    self.s.active_family,
                     self.s.char_width_ratio,
                     self.sp,
                 ))
@@ -44,6 +45,7 @@ impl<'a> TabViewCtx<'a> {
                     CaretStyle::Block,
                     CaretStyle::Block.label(),
                     self.s.config.caret_style == CaretStyle::Block,
+                    self.s.active_family,
                     self.s.char_width_ratio,
                     self.sp,
                 ))
@@ -51,6 +53,7 @@ impl<'a> TabViewCtx<'a> {
                     CaretStyle::Underline,
                     CaretStyle::Underline.label(),
                     self.s.config.caret_style == CaretStyle::Underline,
+                    self.s.active_family,
                     self.s.char_width_ratio,
                     self.sp,
                 )),
@@ -131,11 +134,29 @@ impl<'a> TabViewCtx<'a> {
         setting_row(
             "row-font-family",
             "Font family",
-            "Choose any installed monospace font from your system",
+            "Monospace font for the typing area",
             dropdown_trigger(
                 "dd-font-family",
                 "font_family",
                 self.dd_open("font_family"),
+                None,
+                &lbl,
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn ui_font_family_row(&self) -> El {
+        let lbl = fonts::ui_display_label(&self.s.config.ui_font_family);
+        setting_row(
+            "row-ui-font-family",
+            "UI font",
+            "Font for settings, menus, and interface text",
+            dropdown_trigger(
+                "dd-ui-font-family",
+                "ui_font_family",
+                self.dd_open("ui_font_family"),
                 None,
                 &lbl,
                 self.sp,

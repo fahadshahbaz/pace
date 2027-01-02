@@ -68,7 +68,7 @@ fn setup(s: &mut AppState, waker: rune::Waker) {
             waker.clone(),
         );
     }
-    fonts::spawn_list_system_mono_fonts(std::sync::Arc::clone(&s.fonts_slot), Some(waker));
+    fonts::spawn_list_system_fonts(std::sync::Arc::clone(&s.fonts_slot), Some(waker));
     if s.config.check_updates && !is_headless_invocation() {
         s.check_updates_now();
     }
@@ -98,8 +98,13 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         .ok()
         .and_then(|mut slot| slot.take())
     {
-        s.system_fonts = loaded_fonts;
-        s.commands = build_commands(&s.system_fonts, s.custom_theme.as_ref());
+        s.system_fonts = loaded_fonts.mono;
+        s.system_ui_fonts = loaded_fonts.ui;
+        s.commands = build_commands(
+            &s.system_fonts,
+            &s.system_ui_fonts,
+            s.custom_theme.as_ref(),
+        );
         changed = true;
     }
 
@@ -551,7 +556,7 @@ fn main() {
         view,
         scenes: scenes::SCENES,
         fonts: &[],
-        families: (fonts::DEFAULT_FONT_STACK, fonts::DEFAULT_FONT_STACK),
+        families: (fonts::DEFAULT_UI_FONT_STACK, fonts::DEFAULT_FONT_STACK),
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),

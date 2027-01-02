@@ -18,7 +18,7 @@ use crate::motion::tactile;
 use crate::theme::Theme;
 
 pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme) -> El {
-    let sp = settings_pal(theme, s.active_family, s.config.transparent_bg);
+    let sp = settings_pal(theme, s.ui_family, s.config.transparent_bg);
     let raw_query = s.settings_ui.query.text.trim().to_lowercase();
     let is_searching = !raw_query.is_empty();
     let active_cat = if is_searching {
@@ -447,6 +447,7 @@ mod tests {
     #[test]
     fn dropdown_accessible_name_should_map_font_family() {
         assert_eq!(dropdown_accessible_name("font_family"), "Font family");
+        assert_eq!(dropdown_accessible_name("ui_font_family"), "UI font");
         assert_eq!(dropdown_accessible_name("custom_id"), "custom_id");
     }
 

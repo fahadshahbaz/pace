@@ -211,7 +211,9 @@ pub struct AppState {
     pub window_w: f32,
     pub system_text_scale: std::cell::Cell<f32>,
     pub system_fonts: Vec<String>,
+    pub system_ui_fonts: Vec<String>,
     pub active_family: Family,
+    pub ui_family: Family,
     pub char_width_ratio: f32,
 
     pub caret_visible: bool,
@@ -277,7 +279,9 @@ impl AppState {
         engine.reset(config.mode, start_limit);
         let window_w = (config.window_width as f32).max(640.0);
         let system_fonts = Vec::new();
+        let system_ui_fonts = Vec::new();
         let active_family = fonts::family_for(&config.font_family);
+        let ui_family = fonts::ui_family_for(&config.ui_font_family, active_family);
         let char_width_ratio = fonts::measure_char_width_ratio(&config.font_family);
 
         let colors_path = config.colors_path();
@@ -300,7 +304,7 @@ impl AppState {
             engine,
             stats,
             sound,
-            commands: build_commands(&system_fonts, custom_theme.as_ref()),
+            commands: build_commands(&system_fonts, &system_ui_fonts, custom_theme.as_ref()),
             page: Page::Typing,
             stats_origin: Page::Typing,
             settings_ui: SettingsUiState::default(),
@@ -309,7 +313,9 @@ impl AppState {
             window_w,
             system_text_scale: std::cell::Cell::new(1.0),
             system_fonts,
+            system_ui_fonts,
             active_family,
+            ui_family,
             char_width_ratio,
             caret_visible: true,
             ghost_cursor_wpm: 0.0,
@@ -877,6 +883,7 @@ impl AppState {
         self.config = defaults;
         self.save_config();
         self.active_family = fonts::family_for(&self.config.font_family);
+        self.ui_family = fonts::ui_family_for(&self.config.ui_font_family, self.active_family);
         self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
 
         self.sound.set_pack(&self.config.sound_click);
@@ -1109,7 +1116,11 @@ impl AppState {
                 self.active_theme = custom;
             }
         }
-        self.commands = build_commands(&self.system_fonts, self.custom_theme.as_ref());
+        self.commands = build_commands(
+            &self.system_fonts,
+            &self.system_ui_fonts,
+            self.custom_theme.as_ref(),
+        );
         true
     }
 
@@ -1265,9 +1276,19 @@ impl AppState {
         }
         self.config.font_family = clean;
         self.active_family = fonts::family_for(&self.config.font_family);
+        self.ui_family = fonts::ui_family_for(&self.config.ui_font_family, self.active_family);
         self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
         self.save_config();
         self.refresh_layout();
+    }
+    pub fn set_ui_font_family(&mut self, name: &str) {
+        let clean = fonts::sanitize_font_name(name);
+        if self.config.ui_font_family == clean {
+            return;
+        }
+        self.config.ui_font_family = clean;
+        self.ui_family = fonts::ui_family_for(&self.config.ui_font_family, self.active_family);
+        self.save_config();
     }
 }
 
@@ -1293,7 +1314,7 @@ pub(crate) fn make_test_state(cfg: Config) -> AppState {
         engine,
         stats: StatsStore::open_memory(),
         sound: SoundManager::new("off".to_owned(), 0.0),
-        commands: build_commands(&[], None),
+        commands: build_commands(&[], &[], None),
         page: Page::Typing,
         stats_origin: Page::Typing,
         settings_ui: SettingsUiState::default(),
@@ -1302,7 +1323,9 @@ pub(crate) fn make_test_state(cfg: Config) -> AppState {
         window_w: 1200.0,
         system_text_scale: std::cell::Cell::new(1.0),
         system_fonts: Vec::new(),
+        system_ui_fonts: Vec::new(),
         active_family: Family::Mono,
+        ui_family: Family::Sans,
         char_width_ratio: fonts::DEFAULT_CHAR_WIDTH_RATIO,
         caret_visible: true,
         ghost_cursor_wpm: 0.0,

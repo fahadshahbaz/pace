@@ -23,6 +23,7 @@ pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
     match dd_id {
         "theme" => "Theme",
         "font_family" => "Font family",
+        "ui_font_family" => "UI font",
         "font_size" => "Font size",
         "ui_scale" => "UI scale",
         "text_align" => "Text alignment",
@@ -282,6 +283,49 @@ pub(super) fn build_dropdown_menu(
                     ));
                 }
                 ("dd-font-family", "Font family", 268.0, opts)
+            }
+            "ui_font_family" => {
+                let mut opts = Vec::with_capacity(s.system_ui_fonts.len() + 2);
+                opts.push(dropdown_option(
+                    "dd-opt-ui-font-default".to_owned(),
+                    None,
+                    fonts::DEFAULT_UI_FONT_LABEL.to_owned(),
+                    s.config.ui_font_family.is_empty(),
+                    sp,
+                    |s, _tx| {
+                        s.set_ui_font_family("");
+                        s.close_settings_dropdown();
+                    },
+                ));
+                opts.push(dropdown_option(
+                    "dd-opt-ui-font-match-typing".to_owned(),
+                    None,
+                    fonts::MATCH_TYPING_FONT_LABEL.to_owned(),
+                    s.config
+                        .ui_font_family
+                        .eq_ignore_ascii_case(fonts::MATCH_TYPING_FONT_VALUE),
+                    sp,
+                    |s, _tx| {
+                        s.set_ui_font_family(fonts::MATCH_TYPING_FONT_VALUE);
+                        s.close_settings_dropdown();
+                    },
+                ));
+                for name in &s.system_ui_fonts {
+                    let chosen = name.clone();
+                    let active = s.config.ui_font_family.eq_ignore_ascii_case(name);
+                    opts.push(dropdown_option(
+                        format!("dd-opt-ui-font-{}", name.to_lowercase().replace(' ', "-")),
+                        None,
+                        name.clone(),
+                        active,
+                        sp,
+                        move |s, _tx| {
+                            s.set_ui_font_family(&chosen);
+                            s.close_settings_dropdown();
+                        },
+                    ));
+                }
+                ("dd-ui-font-family", "UI font", 268.0, opts)
             }
             "text_align" => (
                 "dd-text-align",
@@ -622,7 +666,7 @@ pub(super) fn build_dropdown_menu(
     }
 
     let max_menu_h = match dd_id {
-        "font_family" | "theme" => 212.0,
+        "font_family" | "ui_font_family" | "theme" => 212.0,
         _ => 456.0,
     };
     let menu = col()
