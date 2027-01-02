@@ -5,8 +5,8 @@ mod widgets;
 
 use rune::text_input;
 use rune::{
-    Align, Anim, Color, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Transition, Tx, col, el, icon,
-    row, text,
+    Align, Anim, Color, Cursor, El, Key, KeyEvent, ScrollFade, ScrollSpec, Side, Transition, Tx,
+    col, el, icon, row, text,
 };
 
 use self::dropdown::{build_dropdown_menu, dropdown_trigger};
@@ -283,6 +283,8 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        .scroll_fade(ScrollFade::strength(32.0).blur(3.5))
+        .scroll_margin(32.0)
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
         .child(body);
